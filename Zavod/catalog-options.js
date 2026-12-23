@@ -1,5 +1,5 @@
-import { REFERENCE_CARDS } from './reference-data.js?v=27';
-import { supportsSingleColorMode } from './pv3-modes.js?v=27';
+import { REFERENCE_CARDS } from './reference-data.js?v=57';
+import { supportsSingleColorMode } from './pv3-modes.js?v=57';
 
 // Names are the brands in the printed tables. A missing practicalCableId means
 // that no handwritten operating recipe has been established for this brand.
@@ -9,17 +9,29 @@ const options = (cardId, brands, extra = {}) => {
   const card = REFERENCE_CARDS.find(item => item.id === cardId);
   if (!card) throw new Error(`Unknown reference card: ${cardId}`);
   const suffix = (extra.suffix ?? '').split(' · ').filter(part => !/^[\d.,/]+\s*(?:кВ|В|кВт|Вт)$/u.test(part)).join(' · ');
-  return brands.map(([brand, slug, practicalCableId = null]) => ({
-    id: `${cardId}--${slug}`,
-    brand,
-    label: `${brand === 'Speaker cable' ? 'Акустичний кабель' : brand}${suffix ? ` · ${suffix}` : ''}`,
-    specification: extra.suffix ?? null,
-    cardId,
-    sections: card.rows.filter(row => !extra.sections || extra.sections.includes(row.section)).map(row => row.section),
-    practicalCableId,
-    mode: extra.mode ?? 'unknown',
-    modeHint: extra.modeHint ?? 'Кількість екструдерів для цієї марки ще не уточнено.',
-  }));
+  const rows = card.rows.filter(row => !extra.sections || extra.sections.includes(row.section));
+  return brands.map(([brand, slug, practicalCableId = null]) => {
+    const dotted = cardId === 'h05-partial' || cardId === 'ysly-shared' && brand === '(H)05VV-F';
+    const printedName = brand + (dotted ? '.' : '');
+    const voltage = /^H05V-/.test(brand) ? '300/500 В' : /^H07V-/.test(brand) ? '450/750 В' : card.voltage ?? null;
+    const aliases = [brand, printedName];
+    if (brand === 'MYYM') aliases.push('MYYS', 'MYYM/(H)05VV-F');
+    if (dotted && cardId === 'ysly-shared') aliases.push('MYYM/(H)05VV-F');
+    if (cardId === 'vvg3') aliases.push(brand.replace('ВВГ3', 'ВВГз'));
+    return {
+      id: `${cardId}--${slug}`,
+      brand, printedName, dotted, aliases: [...new Set(aliases)], voltage,
+      standard: card.profile?.standard ?? null,
+      classes: rows.map(row => row.conductorClass ?? card.conductorClass ?? null),
+      label: `${brand === 'Speaker cable' ? 'Акустичний кабель' : printedName}${cardId === 'ysly-1000' ? ' · 600/1000 В' : ''}${suffix ? ` · ${suffix}` : ''}`,
+      specification: extra.suffix ?? voltage,
+      cardId,
+      sections: rows.map(row => row.section),
+      practicalCableId,
+      mode: extra.mode ?? 'unknown',
+      modeHint: extra.modeHint ?? 'Кількість екструдерів для цієї марки ще не уточнено.',
+    };
+  });
 };
 
 export const CATALOG_OPTIONS = [
@@ -44,9 +56,9 @@ export const CATALOG_OPTIONS = [
     ['ПВ5', 'pv5'], ['ПВ5нг', 'pv5ng'], ['ПВ5нгд', 'pv5ngd'],
   ]),
   ...options('vvg3', [
-    ['ВВГз', 'vvgz'], ['ВВГзнг', 'vvgzng'], ['ВВГзнгд', 'vvgzngd'],
-    ['ВВГзз', 'vvgzz'], ['ВВГззнг', 'vvgzzng'], ['ВВГззнгд', 'vvgzzngd'],
-    ['ВВГз-П', 'vvgz-p'], ['ВВГзнг-П', 'vvgzng-p'], ['ВВГзнгд-П', 'vvgzngd-p'],
+    ['ВВГ3', 'vvgz'], ['ВВГ3нг', 'vvgzng'], ['ВВГ3нгд', 'vvgzngd'],
+    ['ВВГ3з', 'vvgzz'], ['ВВГ3знг', 'vvgzzng'], ['ВВГ3знгд', 'vvgzzngd'],
+    ['ВВГ3-П', 'vvgz-p'], ['ВВГ3нг-П', 'vvgzng-p'], ['ВВГ3нгд-П', 'vvgzngd-p'],
   ], { suffix: 'клас 3 · 0,66 кВ' }),
   ...['u', 'r', 'k'].flatMap(id => [
     ...options(`h07v-${id}`, [[`H05V-${id.toUpperCase()}`, `h05v-${id}`]], { sections: [.5, .75, 1] }),
@@ -59,7 +71,7 @@ export const CATALOG_OPTIONS = [
   ...options('ysly-shared', [
     ['YSLY', 'ysly', 'ysly'],
     ['YSLY-JZ', 'ysly-jz'], ['YSLY-OZ', 'ysly-oz'], ['YSLY-JB', 'ysly-jb'], ['YSLY-OB', 'ysly-ob'],
-    ['MYYS', 'myys'], ['05VV-F', '05vv-f'], ['(H)05VV-F', 'h-05vv-f', 'h05vv-f'], ['H05VV-F', 'h05vv-f', 'h05vv-f'],
+    ['MYYM', 'myys'], ['05VV-F', '05vv-f'], ['(H)05VV-F', 'h-05vv-f', 'h05vv-f'], ['H05VV-F', 'h05vv-f', 'h05vv-f'],
     ['Z-FLEX CLASSIC-JB', 'z-flex-classic-jb'], ['Z-FLEX CLASSIC-OB', 'z-flex-classic-ob'],
     ['Z-FLEX CLASSIC-JZ', 'z-flex-classic-jz'], ['Z-FLEX CLASSIC-OZ', 'z-flex-classic-oz'],
   ], { suffix: 'спільна карта', modeHint: 'Два екструдери підтверджено для практичних записів YSLY / (H)05VV-F; конкретні суфікси YSLY у рукописі не зазначені.' }),
@@ -104,4 +116,11 @@ export const CATALOG_OPTIONS = [
 
 export function catalogOption(id) {
   return CATALOG_OPTIONS.find(option => option.id === id) ?? null;
+}
+
+export function findVariants(query, section) {
+  const normalize = name => name.toUpperCase().replace(/[()\s.\-–]/gu, '');
+  const needle = normalize(query);
+  return CATALOG_OPTIONS.filter(option => (!section || option.sections.includes(Number(section)))
+    && [option.label, ...(option.aliases ?? [])].some(name => normalize(name).includes(needle) || needle === 'H05VVF' && name === '05VV-F'));
 }

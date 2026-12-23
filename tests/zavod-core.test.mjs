@@ -193,11 +193,11 @@ test('останній барабан не отримує резерву змі�
   assert.deepEqual(result.events, []);
 });
 
-test('заміна вхідного барабана додає 30 до поточного екрана, повторно — ще 30', () => {
+test('заміна вхідного барабана не додає метраж автоматично', () => {
   const first = spliceTarget(15030);
-  assert.equal(first, 15060);
-  assert.equal(spliceTarget(first), 15090);
-  assert.equal(spliceTarget(15850), 15880);
+  assert.equal(first, 15030);
+  assert.equal(spliceTarget(first), 15030);
+  assert.equal(spliceTarget(15850), 15850);
   assert.equal(spliceTarget('15030', '45'), 15075);
 });
 
@@ -370,25 +370,25 @@ test('хибні позначки пробою не перетворюються
   }
 });
 
-test('план скрутки: один пробій округлюється вниз, запас є тільки в завданні екрана', () => {
+test('план скрутки: один пробій округлюється вниз, довжина на екрані зберігається', () => {
   const result = planSplices(15000, '6838');
   assert.deepEqual(result.errors, []);
   assert.deepEqual(result.marks, [6838]);
   assert.deepEqual(result.roundedMarks, [6830]);
   assert.deepEqual(result.parts, [6830, 8170]);
   assert.equal(result.label, '(6830+8170)');
-  assert.equal(result.target, 15030);
+  assert.equal(result.target, 15000);
   assert.equal(result.spliceCount, 1);
   assert.equal(result.parts.reduce((sum, part) => sum + part, 0), 15000);
 });
 
-test('план скрутки: кілька накопичувальних пробоїв дають різниці та окремий запас на кожну заміну', () => {
+test('план скрутки: кілька накопичувальних пробоїв дають різниці без автоматичного запасу', () => {
   const result = planSplices('15000', '5385; 8459');
   assert.deepEqual(result.errors, []);
   assert.deepEqual(result.roundedMarks, [5380, 8450]);
   assert.deepEqual(result.parts, [5380, 3070, 6550]);
   assert.equal(result.label, '(5380+3070+6550)');
-  assert.equal(result.target, 15060);
+  assert.equal(result.target, 15000);
   assert.equal(result.spliceCount, 2);
   assert.equal(result.parts.reduce((sum, part) => sum + part, 0), 15000);
 });
@@ -417,7 +417,7 @@ test('порожній план скрутки не додає запас і п�
   const result = planSplices(15003, '14999');
   assert.deepEqual(result.parts, [14990, 13]);
   assert.equal(result.label, '(14990+13)');
-  assert.equal(result.target, 15033);
+  assert.equal(result.target, 15003);
 });
 
 test('план скрутки відхиляє некоректні довжини, резерви та позначки замість часткового результату', () => {
@@ -425,7 +425,7 @@ test('план скрутки відхиляє некоректні довжин
     ...['', null, undefined, false, 0, -1, 1.5, 'abc', Infinity, Number.MAX_SAFE_INTEGER + 1].map(length => [length, '6838']),
     ...['', null, false, -1, 1.5, Infinity].map(reserve => [15000, '6838', reserve]),
     ...['-1', '1.5', 'abc', '0', '15000', '15001', '6838; abc', '6838; 15000'].map(marks => [15000, marks]),
-    [Number.MAX_SAFE_INTEGER, '6838']
+    [Number.MAX_SAFE_INTEGER, '6838', 1]
   ];
   for (const args of invalid) {
     const result = planSplices(...args);

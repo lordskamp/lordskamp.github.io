@@ -1,4 +1,4 @@
-import { number } from './core.js?v=27';
+import { number } from './core.js?v=57';
 
 const NUMERIC_FIELDS = ['extruder1', 'extruder2', 'sikoraWire', 'sikoraOuter', 'dorn', 'matrix', 'maxSpeed', 'colorLead1', 'colorLead2'];
 const LABELS = { extruder1: 'Оберти №1', extruder2: 'Оберти №2', sikoraWire: 'Діаметр жили', sikoraOuter: 'Діаметр з ізоляцією', dorn: 'Дорн', matrix: 'Матриця', maxSpeed: 'Робоча швидкість', colorLead1: 'Зміна кольору №1', colorLead2: 'Зміна кольору №2' };
@@ -70,6 +70,7 @@ export function measurementRecords(raw) {
     if (['sikoraWire', 'sikoraOuter', 'dorn', 'matrix'].includes(key) && value > 1000) fail(`${LABELS[key]}: перевір діаметр у міліметрах.`);
     values[key] = value;
   }
+  if (raw.printerLimited && (values.maxSpeed == null || values.maxSpeed > 150)) fail('Для заміру з принтером вкажи швидкість до 150 м/хв.');
   if (isThread(raw)) {
     const diameter = number(raw.finalDiameter);
     if (diameter === null || diameter <= 0 || diameter > 1000) fail('Вкажи додатний кінцевий діаметр джгута в міліметрах.');

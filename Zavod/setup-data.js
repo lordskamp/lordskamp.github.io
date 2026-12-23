@@ -1,10 +1,11 @@
-import { CATALOG_OPTIONS, optionFor, referenceCard, baseFor, practicalFor } from './catalog-base.js?v=27';
-import { RECIPES } from './data.js';
-import { SOURCE_ANNOTATIONS } from './reference-data.js?v=27';
-import { forecastFor } from './forecast.js?v=31';
-import { number, firstSpeed, secondSpeed } from './core.js?v=27';
-import { hasPv3Modes, modeFor, supportsSingleColorMode } from './pv3-modes.js?v=27';
-import { threadSetup, threadDiameters } from './thread-settings.js?v=28';
+import { cardWarnings } from './technology.js?v=57';
+import { CATALOG_OPTIONS, optionFor, referenceCard, baseFor, practicalFor } from './catalog-base.js?v=57';
+import { RECIPES } from './data.js?v=57';
+import { SOURCE_ANNOTATIONS } from './reference-data.js?v=57';
+import { forecastFor } from './forecast.js?v=57';
+import { number, firstSpeed, secondSpeed } from './core.js?v=57';
+import { hasPv3Modes, modeFor, supportsSingleColorMode } from './pv3-modes.js?v=57';
+import { threadSetup, threadDiameters } from './thread-settings.js?v=57';
 
 export const VALUE_LABELS = { practical: 'Практичні', reference: 'Довідкові', forecast: 'Прогнозовані', manual: 'Орієнтовно · за твоєю швидкістю', rule: 'За налаштуванням' };
 const metric = row => ({
@@ -36,7 +37,7 @@ export function setupFor(optionId, section, catalog, color = 'blue', options = {
   const base = baseFor(option.id, section);
   if (option.coreKind === 'thread') return threadSetup({ option, card, row, base, catalog, color, finalDiameter: options.finalDiameter,
     stored: practicalFor(option.id, section, catalog, 'single', color, { finalDiameter: options.finalDiameter }) });
-  const ownRecords = [...(catalog?.recipes ?? []), ...(catalog?.calibrations ?? [])].filter(record => !record.deletedAt && !record.withdrawnAt && (!record.optionId || record.optionId === option.id)
+  const ownRecords = [...(catalog?.recipes ?? []), ...(catalog?.calibrations ?? [])].filter(record => !record.deletedAt && !record.withdrawnAt && !record.retired && (!record.optionId || record.optionId === option.id)
     && (record.optionId === option.id || record.cableId === option.id || option.practicalCableId && record.cableId === option.practicalCableId));
   const measured = ownRecords.filter(record => record.origin === 'measurement' && ['single', 'dual'].includes(record.mode))
     .sort((a, b) => Number(b.section === Number(section)) - Number(a.section === Number(section)) || Number(Boolean(b.optionId)) - Number(Boolean(a.optionId))
@@ -58,23 +59,27 @@ export function setupFor(optionId, section, catalog, color = 'blue', options = {
   if (['single', 'dual'].includes(selectedMode) && ['single', 'dual'].includes(referenceMode) && selectedMode !== referenceMode) {
     reference.extruder1 = null; reference.extruder2 = null; reference.workingSpeed = null;
   }
-  const practicalSources = new Set(Object.values(practical).some(value => value != null) ? [stored.source] : []);
+  const practicalSources = new Set(stored.fieldSources ? Object.values(stored.fieldSources).map(field => field.source)
+    : Object.values(practical).some(value => value != null) ? [stored.source] : []);
   for (const annotation of annotations) {
     const key = annotation[3] === 'Дорн, мм' ? 'dorn' : annotation[3] === 'Діаметр жили, мм' ? 'sikoraWire' : null;
     if (key && practical[key] == null && typeof annotation[4] === 'number') { practical[key] = annotation[4]; practicalSources.add(annotation[0]); }
   }
-  if (handwrittenAnnotation && stored.origin !== 'measurement' && selectedMode !== 'single') {
-    [practical.extruder1, practical.extruder2] = String(handwrittenAnnotation[4]).split('/').map(number);
+  if (handwrittenAnnotation && selectedMode !== 'single') {
+    const [first, second] = String(handwrittenAnnotation[4]).split('/').map(number);
+    practical.extruder1 ??= first;
+    practical.extruder2 ??= second;
     practicalSources.add(handwrittenAnnotation[0]);
   }
   const mode = selectedMode !== 'unknown' ? selectedMode : stored.origin === 'measurement' ? stored.mode : handwrittenAnnotation ? 'dual' : stored.mode !== 'unknown' ? stored.mode : option.mode ?? 'unknown';
   // A supported admin speed curve is the production setting. The printed
   // maximum remains a comparison value and must not multiply a learned RPM
   // curve to an unrelated speed between the measured sections.
-  const learnedSpeedCurve = new Set(ownRecords.filter(record => record.origin === 'measurement' && !record.retired
+  const learnedSpeedCurve = new Set(ownRecords.filter(record => record.origin === 'measurement' && !record.retired && !record.printerLimited
     && record.mode === mode && number(record.maxSpeed) > 0).map(record => Number(record.section))).size >= 2;
   const forecastRecords = [...RECIPES, ...(catalog?.recipes ?? []), ...(catalog?.calibrations ?? [])];
-  const forecastOptions = { optionId: option.id, mode: mode === 'unknown' ? undefined : mode,
+  const coreClass = number(options.coreClass) ?? row.conductorClass ?? card.conductorClass ?? null;
+  const forecastOptions = { coreClass, optionId: option.id, mode: mode === 'unknown' ? undefined : mode,
     normalMode, color, workingSpeed: practical.workingSpeed ?? (learnedSpeedCurve ? null : reference.workingSpeed), matrix: number(practical.matrix ?? reference.matrix),
     cableId: option.brand === '(H)05VV-F' && card.id === 'ysly-shared' ? 'ysly' : option.practicalCableId };
   let forecast = forecastFor(card, row, forecastRecords, forecastOptions);
@@ -105,16 +110,27 @@ export function setupFor(optionId, section, catalog, color = 'blue', options = {
     const basis = forecast.rpmSpeedBasis?.[key];
     const compatibleForecast = !rpm || (number(basis) > 0 && number(selectedSpeed) > 0 && number(basis) === number(selectedSpeed));
     const choices = rpm
-      ? [['practical', practical[key]], ['forecast', compatibleForecast ? predicted : null], ['reference', reference[key] ?? nominal]]
+      ? [['practical', practical[key]], ['forecast', compatibleForecast ? predicted : null], ['reference', reference.workingSpeed === selectedSpeed ? reference[key] : null]]
       : calibratedOperatingCurve && operating
         ? [['practical', practical[key]], ['forecast', predicted], ['reference', reference[key] ?? nominal]]
         : [['practical', practical[key]], ['reference', reference[key] ?? nominal], ['forecast', predicted]];
     const chosen = choices.find(([,value]) => value !== null && value !== undefined && value !== '');
     sources[key] = chosen?.[0] ?? null; effective[key] = chosen?.[1] ?? null;
   }
-  return { option, card, row, base, stored, practical, practicalSources: [...practicalSources].filter(Boolean), reference, forecast, effective, sources,
+  const rpmSpeedBasis = {};
+  for (const key of ['extruder1', 'extruder2']) {
+    if (effective[key] == null) continue;
+    const field = stored.fieldSources?.[key];
+    rpmSpeedBasis[key] = sources[key] === 'forecast' ? forecast.rpmSpeedBasis?.[key] ?? null
+      : sources[key] === 'reference' ? reference.workingSpeed
+        : field ? field.speed : stored.origin === 'measurement' ? null : practical.workingSpeed;
+  }
+  const rpmConflict = Object.values(rpmSpeedBasis).some(speed => !speed || speed !== selectedSpeed)
+    ? 'Швидкість запису обертів відсутня або відрізняється. Перерахунок заблоковано.' : undefined;
+  const info = { coreClass, rpmConflict, rpmSpeedBasis, annotations, option, card, row, base, stored, practical, practicalSources: [...practicalSources].filter(Boolean), reference, forecast, effective, sources,
     mode: mode === 'unknown' ? forecast.mode ?? 'unknown' : mode, normalMode, color,
     stages: speedStages(effective.workingSpeed, sources.workingSpeed) };
+  return { ...info, warnings: cardWarnings(info) };
 }
 
 export function tableSetups(catalog, selected = '') {

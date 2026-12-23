@@ -1,9 +1,9 @@
-import { RECIPES } from './data.js';
-import { DEFAULT_RULES, firstSpeed, secondSpeed } from './core.js?v=27';
-import { CATALOG_OPTIONS } from './catalog-options.js?v=27';
-import { ALL_CARDS, SOURCE_ANNOTATIONS } from './reference-data.js?v=27';
-import { operatingRecords } from './pv3-modes.js?v=27';
-import { estimateColorLead2 } from './color-lead.js?v=27';
+import { RECIPES } from './data.js?v=57';
+import { DEFAULT_RULES, firstSpeed, secondSpeed } from './core.js?v=57';
+import { CATALOG_OPTIONS } from './catalog-options.js?v=57';
+import { ALL_CARDS, SOURCE_ANNOTATIONS } from './reference-data.js?v=57';
+import { operatingRecords } from './pv3-modes.js?v=57';
+import { estimateColorLead2 } from './color-lead.js?v=57';
 
 const HANDWRITTEN = {
   'pvs-380': ['pvs-shvvp'], 'vvg-066': ['vvg'], 'vvg-p-066': ['vvgng-p'],
@@ -46,7 +46,7 @@ function newer(a, b) {
 function fieldAnchors(records, key) {
   const sections = new Map();
   for (const record of records) {
-    if (!positive(record.section) || !valid(key, valueFor(record, key))) continue;
+    if (key === 'workingSpeed' && record.printerLimited || !positive(record.section) || !valid(key, valueFor(record, key))) continue;
     const previous = sections.get(record.section);
     if (!previous || newer(record, previous)) sections.set(record.section, record);
   }
@@ -76,12 +76,13 @@ function similarity(target, source) {
   if (!source) return 0;
   if ((target.coreKind ?? 'metal') !== (source.coreKind ?? 'metal')) return 0;
   if (flat(source)) return flat(target) ? 1.5 : 0;
-  if (target.id === source.id) return 1.5;
-  // The class/shape are documented in the manufacturer cards. ПВ3 has class
-  // 3/4, not the class-5 identity of H07V-K; it is a weaker fallback only.
-  const a = target.conductorClass ?? (target.id === 'pv3' ? 3.5 : null);
-  const b = source.conductorClass ?? (source.id === 'pv3' ? 3.5 : null);
-  if (a === b && a !== null) return 1;
+  const a = target.conductorClass, b = source.conductorClass;
+  if (target.id === source.id && a === b) return 1.5;
+  const sameProfile = target.profile && target.profile === source.profile;
+  const differentMaterial = target.profile?.material && source.profile?.material && target.profile.material !== source.profile.material;
+  const insulation = target.thicknessNom && source.thicknessNom
+    ? Math.min(target.thicknessNom, source.thicknessNom) / Math.max(target.thicknessNom, source.thicknessNom) : 1;
+  if (a === b && a != null) return (sameProfile ? 1.15 : differentMaterial ? .85 : 1) * (.8 + .2 * insulation);
   if ([1, 2].includes(a) && [1, 2].includes(b)) return .65;
   if (a >= 3 && b >= 3) return .35;
   return .15;
@@ -99,7 +100,10 @@ function speakerRecords() {
 function groupsFor(records, target, own) {
   const groups = new Map();
   for (const record of records.filter(record => !own(record))) {
-    const sourceCard = recordCard(record), weight = similarity(target, sourceCard);
+    const sourceCard = recordCard(record);
+    const sourceRow = sourceCard?.rows.find(r => r.section === record.section);
+    const weight = similarity(target, sourceCard && { ...sourceCard, thicknessNom: sourceRow?.thicknessNom,
+      conductorClass: record.coreClass ?? sourceRow?.conductorClass ?? sourceCard.conductorClass });
     if (!weight) continue;
     // DRAW_4 is transcribed under both YSLY and H05VV-F. It is one family curve,
     // not two independent votes. The same applies to the copied VVG recipe.
@@ -107,7 +111,12 @@ function groupsFor(records, target, own) {
       : sourceCard.id === 'vvg-p-066' ? 'vvg-066' : sourceCard.id;
     const id = `${family}:${record.mode}`;
     if (!groups.has(id)) groups.set(id, { records: [], card: sourceCard, weight, brand: recordOption(record)?.brand ?? sourceCard.label });
-    groups.get(id).records.push(record);
+    const group = groups.get(id);
+    if (!group.records.length || Math.abs(record.section - target.section) < group.distance) {
+      group.distance = Math.abs(record.section - target.section);
+      group.weight = weight;
+    }
+    group.records.push(record);
   }
   return [...groups.values()];
 }
@@ -126,7 +135,7 @@ function closestGroups(groups, key) {
 function measuredCurve(records, key) {
   const families = new Map();
   for (const record of records) {
-    if (record.origin !== 'measurement' || !positive(record.section) || !valid(key, valueFor(record, key))) continue;
+    if (record.origin !== 'measurement' || key === 'workingSpeed' && record.printerLimited || !positive(record.section) || !valid(key, valueFor(record, key))) continue;
     const id = record.optionId ?? record.cableId;
     if (!families.has(id)) families.set(id, new Set());
     families.get(id).add(record.section);
@@ -294,11 +303,21 @@ function empiricalTrend(anchors, section, key) {
   return clamp(projected, valueFor(anchor, key) / 2, valueFor(anchor, key) * 2);
 }
 
+// A speed-only update cannot retroactively change the load of a screw.
+// A matching handwritten anchor can explain a partial RPM-only observation.
+function rpmSpeed(record, records, key) {
+  if (positive(record.maxSpeed)) return record.maxSpeed;
+  const matched = records.filter(r => r.origin !== 'measurement' && r.section === record.section
+    && r.mode === record.mode && r.cableId === record.cableId && r[key] === record[key] && positive(r.maxSpeed));
+  const speeds = new Set(matched.map(r => r.maxSpeed));
+  return speeds.size === 1 ? matched[0].maxSpeed : null;
+}
+
 function normalizedRpmInterpolation(anchors, records, section, key, targetSpeed, targetArea) {
   const direct = interpolate(anchors, section, key);
   if (!direct || direct.method === 'measured-value' || !positive(targetSpeed)) return direct;
   const normalized = direct.used.map(record => {
-    const speed = mergedSection(records, record.section).workingSpeed;
+    const speed = rpmSpeed(record, records, key);
     return positive(speed) ? { ...record, [key]: valueFor(record, key) / speed } : null;
   });
   if (normalized.some(record => !record)) return direct;
@@ -319,7 +338,7 @@ function normalizedRpmInterpolation(anchors, records, section, key, targetSpeed,
 
 function balanceAnchors(records) {
   return fieldAnchors(records, 'extruder2').flatMap(record => {
-    const first = mergedSection(records, record.section).extruder1;
+    const first = record.extruder1;
     return positive(first) ? [{ ...record, balance: record.extruder2 / first }] : [];
   });
 }
@@ -347,7 +366,7 @@ function pairedRpmEstimate(ownRecords, related, section, targetFirst, speedBasis
 // Compare two existing secondary-extruder predictors only on same-mode
 // paired measurements. Each validation point is hidden from its predictor.
 function pairedBeatsNearest(records) {
-  const pairs = balanceAnchors(records).filter(record => positive(mergedSection(records, record.section).workingSpeed));
+  const pairs = balanceAnchors(records).filter(record => positive(record.maxSpeed));
   if (pairs.length < 2) return false;
   let pairedError = 0, nearestError = 0;
   for (const sample of pairs) {
@@ -356,9 +375,9 @@ function pairedBeatsNearest(records) {
     const closest = nearest(rest, sample.section);
     const ratio = median(rest.map(record => record.balance));
     const actual = sample.extruder2;
-    const speed = mergedSection(records, sample.section).workingSpeed;
-    const otherSpeed = mergedSection(records, closest.section).workingSpeed;
-    const first = mergedSection(records, sample.section).extruder1;
+    const speed = sample.maxSpeed;
+    const otherSpeed = closest.maxSpeed;
+    const first = sample.extruder1;
     pairedError += Math.abs(first * ratio - actual) / actual;
     nearestError += Math.abs(closest.extruder2 * speed / otherSpeed - actual) / actual;
   }
@@ -369,15 +388,15 @@ function pairedBeatsNearest(records) {
 function nearestSecondaryLoad(ownRecords, related, section, targetSpeed) {
   if (!positive(targetSpeed)) return null;
   const ownRpm = fieldAnchors(ownRecords, 'extruder2');
-  const own = ownRpm.filter(record => positive(mergedSection(ownRecords, record.section).workingSpeed));
+  const own = ownRpm.filter(record => positive(rpmSpeed(record, ownRecords, 'extruder2')));
   if (ownRpm.length && !own.length) return null;
   const donors = closestGroups(related.filter(group => fieldAnchors(group.records, 'extruder2')
-    .some(record => positive(mergedSection(group.records, record.section).workingSpeed))), 'extruder2');
+    .some(record => positive(rpmSpeed(record, group.records, 'extruder2')))), 'extruder2');
   const groups = own.length ? [{ records: ownRecords }] : donors;
   const estimates = groups.map(group => {
     const anchor = nearest(fieldAnchors(group.records, 'extruder2')
-      .filter(record => positive(mergedSection(group.records, record.section).workingSpeed)), section);
-    return { value: anchor.extruder2 / mergedSection(group.records, anchor.section).workingSpeed * targetSpeed, used: [anchor] };
+      .filter(record => positive(rpmSpeed(record, group.records, 'extruder2'))), section);
+    return { value: anchor.extruder2 / rpmSpeed(anchor, group.records, 'extruder2') * targetSpeed, used: [anchor] };
   });
   const value = median(estimates.map(estimate => estimate.value));
   return positive(value) ? { value, used: estimates.flatMap(estimate => estimate.used), groups: own.length ? [] : donors,
@@ -419,7 +438,7 @@ function rpmEstimate(key, ownAnchors, ownRecords, related, row, targetArea, targ
   // selected line speed. Prefer the closest family with usable paired data.
   const pairedDonors = related.filter(group => !flat(group.card) && fieldAnchors(group.records, key).some(record => {
     const geometry = measuredGeometry(group.records, record);
-    return positive(mergedSection(group.records, record.section).workingSpeed) && positive(area(geometry.wire, geometry.outer));
+    return positive(rpmSpeed(record, group.records, key)) && positive(area(geometry.wire, geometry.outer));
   }));
   const donorGroups = closestGroups(!ownAnchors.length && positive(targetArea) && positive(targetSpeed) && pairedDonors.length
     ? pairedDonors : related, key);
@@ -435,8 +454,8 @@ function rpmEstimate(key, ownAnchors, ownRecords, related, row, targetArea, targ
       used.push(...anchors); speedBases.push(false); continue;
     }
     const samples = anchors.map(record => {
-      const geometry = measuredGeometry(group.records, record), sample = mergedSection(group.records, record.section);
-      return { record, area: area(geometry.wire, geometry.outer), speed: sample.workingSpeed, rpm: valueFor(record, key) };
+      const geometry = measuredGeometry(group.records, record);
+      return { record, area: area(geometry.wire, geometry.outer), speed: rpmSpeed(record, group.records, key), rpm: valueFor(record, key) };
     }).filter(sample => positive(sample.area) && positive(sample.speed));
     if (positive(targetArea) && positive(targetSpeed) && samples.length) {
       if (key === 'extruder1') {
@@ -499,6 +518,8 @@ function threadForecast(records, row, mode) {
  */
 export function forecastFor(card, row, practicalRecords = RECIPES, options = {}) {
   if (!card || !row || !positive(row.section)) return empty('unknown', 'Немає вибраного перерізу.');
+  card = { ...card, section: row.section, thicknessNom: row.thicknessNom,
+    conductorClass: options.coreClass ?? row.conductorClass ?? card.conductorClass };
   const option = optionById(options.optionId) ?? defaultOption(card), optionId = option?.id;
   const legacy = options.cableId ?? option?.practicalCableId;
   const records = operatingRecords([...(options.baselineRecords ?? RECIPES), ...speakerRecords(), ...practicalRecords])
@@ -546,9 +567,9 @@ export function forecastFor(card, row, practicalRecords = RECIPES, options = {})
     result.fieldMethods[key] = estimate.method; result.fieldConfidence[key] = estimate.confidence;
     if (['extruder1', 'extruder2'].includes(key)) {
       const speedRecords = [...matchingOwn, ...linked];
-      const knownDirectSpeed = (estimate.used ?? []).every(record => positive(mergedSection(speedRecords, record.section).workingSpeed));
+      const directSpeed = estimate.method === 'measured-value' ? rpmSpeed(estimate.used[0], speedRecords, key) : null;
       result.rpmSpeedBasis[key] = estimate.speedBasisKnown === false ? null : estimate.speedBasisKnown === true ? result.workingSpeed
-        : knownDirectSpeed ? interpolate(anchorsFor('workingSpeed'), row.section, 'workingSpeed')?.value ?? null : null;
+        : directSpeed;
     }
     result.fieldAnchors[key] = (estimate.used ?? []).map(record => ({ section: record.section, value: valueFor(record, key), source: record.source,
       optionId: record.optionId ?? null, measurementId: record.measurementId ?? (record.origin === 'measurement' ? record.id : null) }));

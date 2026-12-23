@@ -10,7 +10,7 @@ export const COLORS = [
   { id: 'yellow', label: 'Жовтий', hex: '#dcc447' }
 ];
 
-export const DEFAULT_RULES = Object.freeze({ bath: 150, reserve: 1000, lead2: 2000, lead1: 300, splice: 30, sikoraOffset: 0.15 });
+export const DEFAULT_RULES = Object.freeze({ bath: 150, reserve: 1000, lead2: 2000, lead1: 300, splice: 0, sikoraOffset: 0.15 });
 
 export function number(value) {
   if (value === null || value === undefined || typeof value === 'boolean' || String(value).trim() === '') return null;
@@ -152,7 +152,7 @@ export function planDrum(drum, nextDrum, mode, inputRules = {}) {
   return { errors, warnings, length, target: errors.length ? null : target, formula, transition, events, nextColor: nextDrum?.color ?? null, ...changes };
 }
 
-/** Add to the current screen setting, including any earlier +30 additions. */
+/** Add to the current screen setting, only when an extra length is explicitly configured. */
 export function spliceTarget(currentSetting, reserve = DEFAULT_RULES.splice) {
   const current = positive(currentSetting);
   const extra = number(reserve);

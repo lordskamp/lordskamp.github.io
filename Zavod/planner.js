@@ -1,10 +1,17 @@
-import { COLORS, number, splitterFor } from './core.js';
-import { dyeRequirements, dyeMode, normalizeDyeSlots, EMPTY_DYE } from './dye-slots.js';
+import { COLORS, number, splitterFor } from './core.js?v=57';
+import { dyeRequirements, dyeMode, normalizeDyeSlots, EMPTY_DYE } from './dye-slots.js?v=57';
 
 export const MAX_DRUMS = 500;
 
 const validColors = new Set(COLORS.map(color => color.id));
 const unique = values => [...new Set(values)];
+export const validCoreColors = colors => colors.length > 0 && colors.length <= MAX_DRUMS
+  && colors.every((color, i) => validColors.has(color) && (color === 'black' || colors.indexOf(color) === i));
+const coreKey = (color, order) => order > 1 ? color + '#' + order : color;
+const coreKeys = colors => {
+  let black = 0;
+  return colors.map(color => color === 'black' ? coreKey(color, ++black) : color);
+};
 const validStatuses = new Set(['queued', 'active', 'done']);
 
 export function lastJournalNumber(value) {
@@ -123,7 +130,7 @@ function validateJobs(jobs) {
     if (isThread(source) && !validDiameter(source.finalDiameter)) errors.push(prefix + 'вкажіть кінцевий діаметр джгута додатним числом у мм або залиште поле порожнім.');
     if (section === null || section <= 0) errors.push(prefix + 'переріз має бути числом, більшим за нуль.');
     if (!Number.isSafeInteger(cores) || cores < 1) errors.push(prefix + 'кількість жил має бути цілим числом, більшим за нуль.');
-    if (!colors.length || colors.some(color => !validColors.has(color)) || unique(colors).length !== colors.length) errors.push(prefix + 'оберіть різні відомі кольори жил.');
+    if (!validCoreColors(colors)) errors.push(prefix + 'оберіть відомі кольори жил. Повторювати можна чорний.');
     if (!thread && !blankDiameter(source.coreClass) && conductorClass(source) === null) errors.push(prefix + 'клас жили має бути від 1 до 6.');
     if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > MAX_DRUMS) errors.push(prefix + `розмір першої партії має бути від 1 до ${MAX_DRUMS} барабанів.`);
     const parsed = parseJobLengths(source.lengthsText);
@@ -139,22 +146,27 @@ function validateJobs(jobs) {
 }
 
 function expandValidated(jobs) {
-  return jobs.flatMap(job => job.colors.flatMap(color => job.lengths.map((length, index) => ({
-    id: `${job.id}:${color}:${index}`,
-    jobId: job.id,
-    cableId: job.cableId,
-    section: job.section,
-    ...(conductorClass(job) !== null ? { coreClass: conductorClass(job) } : {}),
-    ...(job.idealColor === true ? { idealColor: true } : {}),
-    ...(job.marking === true ? { marking: true } : {}),
-    ...(isThread(job) ? { finalDiameter: job.finalDiameter } : {}),
-    ...(isThread(job) ? { mode: 'single' } : ['black', 'yellow-green'].includes(color) ? { mode: 'dual' } : job.idealColor === true ? { mode: 'single' } : ['single', 'dual'].includes(job.mode) ? { mode: job.mode } : {}),
-    color,
-    length: String(length),
-    name: '',
-    breakdowns: '',
-    ...(job.coiling === true ? { coiling: true } : {})
-  }))));
+  return jobs.flatMap(job => coreKeys(job.colors).flatMap((key, position) => {
+    const color = job.colors[position];
+    const numbered = color === 'black' && job.colors.indexOf(color) !== job.colors.lastIndexOf(color);
+    return job.lengths.map((length, index) => ({
+      ...(numbered ? { coreNumber: Number(key.split('#')[1] ?? 1) } : {}),
+      id: `${job.id}:${key}:${index}`,
+      jobId: job.id,
+      cableId: job.cableId,
+      section: job.section,
+      ...(conductorClass(job) !== null ? { coreClass: conductorClass(job) } : {}),
+      ...(job.idealColor === true ? { idealColor: true } : {}),
+      ...(job.marking === true ? { marking: true } : {}),
+      ...(isThread(job) ? { finalDiameter: job.finalDiameter } : {}),
+      ...(isThread(job) ? { mode: 'single' } : ['black', 'yellow-green'].includes(color) ? { mode: 'dual' } : job.idealColor === true ? { mode: 'single' } : ['single', 'dual'].includes(job.mode) ? { mode: job.mode } : {}),
+      color,
+      length: String(length),
+      name: '',
+      breakdowns: '',
+      ...(job.coiling === true ? { coiling: true } : {})
+    }));
+  }));
 }
 
 export function expandJobs(jobs) {
@@ -268,6 +280,7 @@ export function scheduleJobs(jobs, existingDrums = [], options = {}) {
       : drum.idealColor === true ? 'single' : unchanged && ['single', 'dual'].includes(saved?.mode) ? saved.mode : drum.mode;
     const restored = { ...saved, ...drum, name: saved?.name ?? '', breakdowns: saved?.breakdowns ?? '', status };
     if (!unchanged) delete restored.journalNumber;
+    if (!drum.coreNumber) delete restored.coreNumber;
     if (!drum.coiling) delete restored.coiling;
     if (!drum.idealColor) delete restored.idealColor;
     if (!drum.marking) delete restored.marking;
@@ -338,8 +351,9 @@ function summarizePlan(drums, jobs, plannedDrums) {
   const definitions = provided ? validated.jobs : unique(planned.filter(drum => drum?.jobId).map(drum => drum.jobId)).map(id => {
     const group = planned.filter(drum => drum?.jobId === id);
     const thread = isThread(group[0]);
-    const colors = thread ? ['white'] : unique(group.map(drum => drum.color).filter(color => validColors.has(color)));
-    const perColor = colors.map(color => group.filter(drum => thread || drum.color === color).reduce((sum, drum) => sum + (number(drum.length) ?? 0), 0));
+    const keys = thread ? ['white'] : unique(group.filter(drum => validColors.has(drum.color)).map(drum => coreKey(drum.color, drum.coreNumber)));
+    const colors = keys.map(key => key.split('#')[0]);
+    const perColor = keys.map(key => group.filter(drum => thread || coreKey(drum.color, drum.coreNumber) === key).reduce((sum, drum) => sum + (number(drum.length) ?? 0), 0));
     return { id, cableId: group[0]?.cableId, section: number(group[0]?.section), colors, lengths: [Math.max(0, ...perColor)],
       ...(conductorClass(group[0]) !== null ? { coreClass: conductorClass(group[0]) } : {}),
       ...(isThread(group[0]) ? { finalDiameter: finalDiameter(group[0]) } : {}) };
@@ -350,14 +364,14 @@ function summarizePlan(drums, jobs, plannedDrums) {
     const totalMetres = job.lengths.reduce((sum, length) => sum + length, 0);
     const progress = { jobId: job.id, cableId: job.cableId, section: job.section, colors: [...job.colors], totalMetres, readyMetres: 0, firstReadyAt: null, fullyReadyAt: null, complete: false, milestones: [],
       ...(isThread(job) ? { finalDiameter: finalDiameter(job) } : {}) };
-    const totals = new Map(job.colors.map(color => [color, 0]));
+    const totals = new Map(coreKeys(job.colors).map(color => [color, 0]));
     let producedMetres = 0;
     items.forEach((drum, index) => {
       if (drum?.jobId !== job.id) return;
       const length = number(drum.length);
       if (!Number.isSafeInteger(length) || length <= 0) return;
       producedMetres += length;
-      const color = isThread(job) ? 'white' : drum.color;
+      const color = isThread(job) ? 'white' : coreKey(drum.color, drum.coreNumber);
       if (!totals.has(color)) return;
       // A differently configured cable cannot supply this job's twisting step.
       if (drum.cableId !== job.cableId || number(drum.section) !== job.section || !sameDiameter(drum, job) || !sameClass(drum, job)) return;
@@ -375,9 +389,9 @@ function summarizePlan(drums, jobs, plannedDrums) {
       summary.warnings.push(`Завдання ${definitions.indexOf(job) + 1}: кінцевий діаметр джгута на барабані відрізняється від завдання. Його не враховано в готовності на скрутку.`);
     }
     if (provided) {
-      for (const color of job.colors) {
-        const actual = totals.get(color);
-        if (actual !== totalMetres) summary.warnings.push(`Завдання ${definitions.indexOf(job) + 1}${isThread(job) ? '' : `, ${COLORS.find(item => item.id === color)?.label ?? color}`}: у плані ${actual} м, у завданні ${totalMetres} м.`);
+      for (const [key, actual] of totals) {
+        const [color, ordinal] = key.split('#');
+        if (actual !== totalMetres) summary.warnings.push(`Завдання ${definitions.indexOf(job) + 1}${isThread(job) ? '' : `, ${COLORS.find(item => item.id === color)?.label ?? color}${ordinal ? ' №' + ordinal : ''}`}: у плані ${actual} м, у завданні ${totalMetres} м.`);
       }
       if (!isThread(job) && items.some(drum => drum?.jobId === job.id && !job.colors.includes(drum.color))) summary.warnings.push(`Завдання ${definitions.indexOf(job) + 1}: у плані є колір, якого немає в завданні.`);
       if (items.some(drum => drum?.jobId === job.id && (drum.cableId !== job.cableId || number(drum.section) !== job.section || !sameClass(drum, job)))) summary.warnings.push(`Завдання ${definitions.indexOf(job) + 1}: тип кабелю, переріз або клас жили барабана відрізняється від завдання.`);

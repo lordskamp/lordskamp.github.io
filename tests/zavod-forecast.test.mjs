@@ -59,7 +59,11 @@ test('each partial field uses its own independent anchors', () => {
 test('a partial update does not erase the older recorded field in the same section', () => {
   const records = [measured(2.5, { extruder1: 70, maxSpeed: 220 }), measured(6, { extruder1: 56, maxSpeed: 80 }), measured(6, { maxSpeed: 150 }, { revision: 2, updatedAt: '2026-10-02T12:00:00Z' })];
   const result = predict('h07v-k', 4, records, { optionId: h07 });
-  assert.equal(result.extruder1, 66.8);
+  // The historical 56 RPM belongs to 80 m/min. Only the target V changes.
+  assert.equal(result.extruder1, 104.2);
+  const atOriginalSpeed = predict('h07v-k', 6, records, { optionId: h07 });
+  assert.equal(atOriginalSpeed.rpmSpeedBasis.extruder1, 80);
+  assert.equal(atOriginalSpeed.workingSpeed, 150);
   assert.equal(result.workingSpeed, 190);
 });
 
@@ -319,7 +323,7 @@ test('an estimated second RPM follows the paired balance at an exact practical m
   assert.equal(result.effective.extruder2, null);
   assert.equal(result.forecast.rpmSpeedBasis.extruder2, null);
   assert.equal(result.forecast.fieldMethods.extruder2, 'paired-balance-interpolation');
-  assert.equal(result.rpmConflict, undefined);
+  assert.match(result.rpmConflict, /Перерахунок заблоковано/);
 });
 
 test('actual and reference paired RPM remain intact even when their difference exceeds 40', () => {

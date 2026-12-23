@@ -32,8 +32,8 @@ test('a fresh offline installation carries the current public numeric calibratio
   globals(t, { localStorage: storage() });
   const catalog = cachedCatalog();
   assert.equal(catalog.source, 'snapshot');
-  assert.equal(catalog.calibrations.length, 11);
-  assert.equal(CALIBRATION_SNAPSHOT.retrievedOn, '2026-10-19');
+  assert.equal(catalog.calibrations.length, 16);
+  assert.equal(CALIBRATION_SNAPSHOT.retrievedOn, '2026-12-23');
   assert.equal(CALIBRATION_SNAPSHOT.source, 'https://zavod-data.lordskamp.workers.dev/catalog');
   const interior = setupFor(h07, 4, catalog, 'black');
   const actual = setupFor(h07, 6, catalog, 'black');
@@ -48,11 +48,17 @@ test('a fresh offline installation carries the current public numeric calibratio
   assert.equal(baseline().calibrations[0].extruder1, 37.5, 'callers cannot mutate bundled training data');
 });
 
-test('all eleven current numerical snapshots preserve their own exact mode values across seven marketing options', t => {
+test('all sixteen numerical snapshots preserve the latest non-empty values per mode across seven marketing options', t => {
   globals(t, { localStorage: storage() });
   const catalog = cachedCatalog();
   assert.equal(new Set(PUBLIC_CALIBRATIONS.map(row => row.optionId)).size, 7);
-  for (const record of PUBLIC_CALIBRATIONS) {
+  const current = new Map();
+  for (const record of [...PUBLIC_CALIBRATIONS].sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))) {
+    const key = [record.optionId, record.section, record.mode].join('|');
+    current.set(key, { ...current.get(key), ...Object.fromEntries(Object.entries(record).filter(([, value]) => value != null)) });
+  }
+  assert.equal(current.size, 14);
+  for (const record of current.values()) {
     const info = setupFor(record.optionId, record.section, catalog, record.mode === 'dual' ? 'black' : 'blue');
     assert.equal(info.mode, record.mode, record.optionId);
     for (const key of ['extruder1', 'extruder2', 'dorn', 'matrix', 'sikoraWire', 'sikoraOuter', 'colorLead1', 'colorLead2']) {

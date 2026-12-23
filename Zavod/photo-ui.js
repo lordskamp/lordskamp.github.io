@@ -1,7 +1,7 @@
-import { CATALOG_OPTIONS } from './catalog-options.js?v=27';
-import { COLORS } from './core.js?v=29';
-import { api } from './store.js?v=28';
-import { photoRowsToJobs, photoLengthStatus } from './photo-import.js?v=3';
+import { CATALOG_OPTIONS } from './catalog-options.js?v=57';
+import { COLORS } from './core.js?v=57';
+import { api } from './store.js?v=57';
+import { photoRowsToJobs, photoLengthStatus } from './photo-import.js?v=57';
 
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -30,12 +30,14 @@ export function initPhotoImport({ state, planner, persist }) {
     const get = key => el.querySelector(`[data-photo-field="${key}"]`).value.trim();
     const option = list.find(item => item.id === get('cableId'));
     const section = get('section'), coreClass = get('coreClass');
-    el.querySelector('[data-photo-title]').textContent = [option?.brand || 'Обери кабель', section ? section + ' мм²' : '', coreClass ? coreClass + ' кл.' : ''].filter(Boolean).join(' · ');
+    el.querySelector('[data-photo-title]').textContent = [option?.label || 'Обери кабель', section ? section + ' мм²' : '', coreClass ? coreClass + ' кл.' : ''].filter(Boolean).join(' · ');
     const checked = [...el.querySelectorAll('[data-photo-color]:checked')];
+    const count = el.querySelector('[data-photo-black]');
+    count.closest('label').hidden = !checked.some(input => input.dataset.photoColor === 'black');
     el.querySelector('[data-photo-swatches]').innerHTML = checked.map(input => {
       const color = COLORS.find(item => item.id === input.dataset.photoColor);
       return color ? `<span class="color-dot" data-color="${esc(color.id)}" style="--swatch:${esc(color.hex)}" title="${esc(color.label)}"></span>` : '';
-    }).join('');
+    }).join('') + (!count.closest('label').hidden && Number(count.value) > 1 ? ' Чорний ×' + Number(count.value) : '');
     el.querySelector('[data-photo-length-preview]').textContent = get('lengthsText') ? get('lengthsText') + ' км' : 'Довжину не вказано';
     const length = photoLengthStatus(get('lengthsText'), get('totalKm'));
     const summary = el.querySelector('[data-photo-length-summary]');
@@ -58,6 +60,7 @@ export function initPhotoImport({ state, planner, persist }) {
           <p class="photo-length-summary" data-photo-length-summary></p>
           <details class="photo-reference"><summary data-photo-total-label></summary><label>Загальна довжина на фото, км<input data-photo-field="totalKm" inputmode="decimal" value="${esc(row.totalKm)}"></label><small>Якщо на фото вказана сума, звіримо її з довжинами барабанів.</small></details>
           <fieldset class="job-colors photo-colors"><legend>Кольори</legend>${COLORS.map(color => `<label class="color-choice" title="${esc(color.label)}"><input type="checkbox" data-photo-color="${esc(color.id)}" aria-label="${esc(color.label)}" ${Array.isArray(row.colors) && row.colors.includes(color.id) ? 'checked' : ''}><span class="color-dot" data-color="${esc(color.id)}" style="--swatch:${esc(color.hex)}" aria-hidden="true"></span></label>`).join('')}</fieldset>
+          <label class="black-count">Чорний × <input data-photo-black type="number" min="1" max="500" inputmode="numeric" value="${Array.isArray(row.colors) ? row.colors.filter(c => c === 'black').length || 1 : 1}"></label>
           <div class="photo-options"><label><input type="checkbox" data-photo-ideal ${row.idealColor === true ? 'checked' : ''}> Ідеальний колір</label><label><input type="checkbox" data-photo-marking ${row.marking === true ? 'checked' : ''}> З маркуванням</label></div>
           ${row.uncertain ? '<p class="photo-uncertain">Розпізнавання невпевнене — звір із фото.</p>' : ''}
           <div class="photo-review"><label><input type="checkbox" data-photo-reviewed> Перевірено</label></div>
@@ -113,7 +116,11 @@ export function initPhotoImport({ state, planner, persist }) {
     if (!fields.length || fields.some(el => !el.querySelector('[data-photo-reviewed]').checked)) { message('Перевір кожен потрібний рядок або видали зайві.'); return; }
     const checked = fields.map(el => {
       const get = key => el.querySelector(`[data-photo-field="${key}"]`).value.trim();
-      return { cableId: get('cableId'), section: get('section').replace(',', '.'), coreClass: get('coreClass'), totalKm: get('totalKm'), lengthsText: get('lengthsText'), idealColor: el.querySelector('[data-photo-ideal]').checked, marking: el.querySelector('[data-photo-marking]').checked, colors: [...el.querySelectorAll('[data-photo-color]:checked')].map(color => color.dataset.photoColor) };
+      return { cableId: get('cableId'), section: get('section').replace(',', '.'), coreClass: get('coreClass'), totalKm: get('totalKm'), lengthsText: get('lengthsText'), idealColor: el.querySelector('[data-photo-ideal]').checked, marking: el.querySelector('[data-photo-marking]').checked, colors: [...el.querySelectorAll('[data-photo-color]:checked')].flatMap(color => {
+        if (color.dataset.photoColor !== 'black') return [color.dataset.photoColor];
+        const n = Number(el.querySelector('[data-photo-black]').value);
+        return Number.isInteger(n) && n > 0 && n <= 500 ? Array(n).fill('black') : ['invalid'];
+      }) };
     });
     const result = photoRowsToJobs(checked);
     if (result.errors.length) { message(result.errors.join(' ')); return; }

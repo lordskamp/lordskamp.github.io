@@ -1,11 +1,12 @@
-import { number, positive, firstSpeed, secondSpeed } from './core.js?v=27';
-import { speedRpm } from './rpm.js?v=27';
+import { number, positive, firstSpeed, secondSpeed } from './core.js?v=57';
+import { speedRpm } from './rpm.js?v=57';
 
 export const SPEED_STORAGE = 'zavod-working-speeds-v1';
 
 /** Local speed belongs to the physical mode, independent of the chosen dye. */
 export function speedKey(info) {
-  return `${info.option.id}:${number(info.row.section)}:${info.mode}${info.option.coreKind === 'thread' ? `:d${number(info.finalDiameter) ?? 'unknown'}` : ''}`;
+  const variant = info.coreClass && info.coreClass !== (info.row.conductorClass ?? info.card?.conductorClass) ? ':class' + info.coreClass : '';
+  return variant + `${info.option.id}:${number(info.row.section)}:${info.mode}${info.option.coreKind === 'thread' ? `:d${number(info.finalDiameter) ?? 'unknown'}` : ''}`;
 }
 
 export function speedLimit(info) {
@@ -32,6 +33,7 @@ export function speedSetup(info, target) {
   if (speed > 100000) return { info, error: 'Вкажи швидкість не більшу за 100 000 м/хв.' };
   if (speed === positive(info.effective.workingSpeed)) return { info, error: null };
   const thread = info.option.coreKind === 'thread';
+  if (!thread && info.rpmConflict) return { info, error: info.rpmConflict };
   const baseSpeed = thread ? positive(info.rpmSpeedBasis && Object.hasOwn(info.rpmSpeedBasis, 'extruder1')
     ? info.rpmSpeedBasis.extruder1 : info.rpmWorkingSpeed) : positive(info.effective.workingSpeed);
   if (thread && positive(info.finalDiameter) === null) return { info, error: 'Спочатку вкажи фінальний діаметр із завдання.' };

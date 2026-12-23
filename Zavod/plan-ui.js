@@ -1,12 +1,13 @@
-import { calculateProduction, coilLength, isCoilingBrand } from './coiling.js?v=3';
-import { estimateColorLead2 } from './color-lead.js?v=27';
-import { applyMarkingSpeed } from './marking.js?v=1';
-import { VALUE_LABELS } from './setup-data.js?v=33';
-import { normalizeDyeSlots, planDyeSlots, EMPTY_DYE } from './dye-slots.js?v=2';
-import { COLORS, colorName, dyePlan, fmt, number, planDrum, splitterFor } from './core.js?v=30';
-import { MAX_DRUMS, parseJobLengths, scheduleJobs, recommendOrder, moveDrum, planSummary, drumStatus, setDrumStatus, productionSummary, journalNumbers, lastJournalNumber, nextDrumStatus } from './planner.js?v=35';
-import { CATALOG_CABLES, optionFor } from './catalog-base.js?v=27';
-import { shiftSettings, coreClass, conductorRequirements, estimateShift, requiredTools } from './plan-resources.js?v=29';
+import { openControl } from './technology-ui.js?v=57';
+import { calculateProduction, coilLength, isCoilingBrand } from './coiling.js?v=57';
+import { estimateColorLead2 } from './color-lead.js?v=57';
+import { applyMarkingSpeed } from './marking.js?v=57';
+import { VALUE_LABELS } from './setup-data.js?v=57';
+import { normalizeDyeSlots, planDyeSlots, EMPTY_DYE } from './dye-slots.js?v=57';
+import { COLORS, colorName, dyePlan, fmt, number, planDrum, splitterFor } from './core.js?v=57';
+import { MAX_DRUMS, parseJobLengths, scheduleJobs, recommendOrder, moveDrum, planSummary, drumStatus, setDrumStatus, productionSummary, journalNumbers, lastJournalNumber, nextDrumStatus } from './planner.js?v=57';
+import { CATALOG_CABLES, optionFor } from './catalog-base.js?v=57';
+import { shiftSettings, coreClass, conductorRequirements, estimateShift, requiredTools } from './plan-resources.js?v=57';
 
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -17,7 +18,7 @@ const cableLabel = id => optionFor(id)?.label ?? id;
 const isThread = id => optionFor(id)?.coreKind === 'thread';
 const diameterLabel = value => number(value) > 0 ? ` Ø${fmt(number(value), 3)} мм` : '';
 const savedDiameter = value => typeof value === 'number' || value === null ? value : String(value ?? '').slice(0, 12);
-const streamLabel = drum => isThread(drum.cableId) ? 'Без барвника' : colorName(drum.color);
+const streamLabel = drum => isThread(drum.cableId) ? 'Без барвника' : colorName(drum.color) + (drum.coreNumber ? ' №' + drum.coreNumber : '');
 const productLabel = (id, section) => `${cableLabel(id)}${isThread(id) ? '' : ` ${fmt(section)} мм²`}`;
 const requestedMode = drum => isThread(drum.cableId) ? 'single' : ['black', 'yellow-green'].includes(drum.color) ? 'dual' : drum.idealColor === true ? 'single' : ['single', 'dual'].includes(drum.mode) ? drum.mode : undefined;
 const modePicker = drum => !isThread(drum.cableId) && !drum.idealColor && !['black', 'yellow-green'].includes(drum.color);
@@ -101,6 +102,7 @@ export function restorePlanner(saved, state) {
     let status = drumStatus(d);
     if (status === 'active') { if (active) status = 'queued'; else active = true; }
     return { id: typeof d.id === 'string' && d.id.trim() && d.id.length <= 400 ? d.id : `drum-${i}`,
+      ...(d.color === 'black' && Number.isInteger(d.coreNumber) && d.coreNumber > 0 && d.coreNumber <= MAX_DRUMS ? { coreNumber: d.coreNumber } : {}),
       jobId: typeof d.jobId === 'string' ? d.jobId : '', cableId: cable.id,
       section: cable.sections.includes(Number(d.section)) ? Number(d.section) : cable.sections.includes(state.section) ? state.section : cable.sections[0],
       ...(!isThread(cable.id) && coreClass(d.coreClass) ? { coreClass: coreClass(d.coreClass) } : {}),
@@ -157,9 +159,9 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
   };
   const setup = drum => {
     const mode = requestedMode(drum);
-    const key = JSON.stringify([drum.cableId, drum.section, drum.color, drum.finalDiameter, mode, drum.marking === true]);
+    const key = JSON.stringify([drum.cableId, drum.section, drum.color, drum.finalDiameter, mode, drum.coreClass, drum.marking === true]);
     if (!setupCache.has(key)) {
-      const info = applyMarkingSpeed(getSetup(drum.cableId, drum.section, drum.color, drum.finalDiameter, mode), drum.marking);
+      const info = applyMarkingSpeed(getSetup(drum.cableId, drum.section, drum.color, drum.finalDiameter, mode, false, drum.coreClass), drum.marking);
       setupCache.set(key, info);
     }
     return setupCache.get(key);
@@ -274,6 +276,7 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
       <div class="job-heading"><h2>Провід ${i + 1}</h2><div><button type="button" class="icon-button" data-job-action="up" aria-label="Провід ${i + 1} вгору" ${i === 0 ? 'disabled' : ''}>↑</button><button type="button" class="icon-button" data-job-action="down" aria-label="Провід ${i + 1} вниз" ${i === state.jobs.length - 1 ? 'disabled' : ''}>↓</button><button type="button" class="icon-button" data-job-action="remove" aria-label="Прибрати провід ${i + 1}" ${state.jobs.length === 1 ? 'disabled' : ''}>×</button></div></div>
       <div class="job-fields form-grid"><label>Марка<select data-job-field="cableId">${options(job.cableId)}</select></label><label ${isThread(job.cableId) ? 'hidden' : ''}>Переріз жили, мм²<select data-job-field="section">${sections(job.cableId, job.section)}</select></label>${isThread(job.cableId) ? `<label>Фінальний діаметр, мм<input data-job-field="finalDiameter" inputmode="decimal" maxlength="12" value="${esc(job.finalDiameter)}" placeholder="Із завдання"></label>` : `<label>Клас жили<select data-job-field="coreClass">${classOptions(job.coreClass)}</select></label>`}<label class="job-lengths">${isThread(job.cableId) ? 'Довжини барабанів' : 'Довжини кожного кольору'}, км<input data-job-field="lengthsText" maxlength="2000" value="${esc(job.lengthsText)}" placeholder="3×15 + 3×15 + 11"></label></div>
       <fieldset class="job-colors" ${isThread(job.cableId) ? 'hidden' : ''}><legend>Кольори жил</legend>${COLORS.map(c => `<label class="color-choice" title="${c.label}"><input type="checkbox" data-job-color="${c.id}" aria-label="${c.label}" ${job.colors.includes(c.id) ? 'checked' : ''}>${swatch(c.id)}</label>`).join('')}</fieldset>
+      <label class="black-count" ${job.colors.includes('black') && !isThread(job.cableId) ? '' : 'hidden'}>Чорний × <input type="number" inputmode="numeric" min="1" max="500" data-job-field="blackCount" value="${job.colors.filter(c => c === 'black').length || 1}"></label>
       <div class="job-conditions" ${isThread(job.cableId) ? 'hidden' : ''}><label title="Один екструдер, крім чорного та жовто-зеленого"><input type="checkbox" data-job-field="idealColor" ${job.idealColor ? 'checked' : ''}> Ідеальний колір</label><label title="Принтер, швидкість до 150 м/хв"><input type="checkbox" data-job-field="marking" ${job.marking ? 'checked' : ''}> З маркуванням</label></div><p class="job-conditions-help" ${isThread(job.cableId) ? 'hidden' : ''}><span class="ideal-help">1 екструдер, крім чорного та жовто-зеленого.</span><span class="marking-help">Принтер, швидкість до 150 м/хв.</span></p>
       <p class="job-total quiet" data-job-total="${esc(job.id)}">${esc(jobTotal(job))}</p></article>`).join('');
   }
@@ -353,13 +356,13 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
   function compact(drum, i) {
     const r = result(drum, i), status = drumStatus(drum);
     const screen = r.target !== number(drum.length) && status !== 'done' && r.target > 0 ? `<small>Екран ${fmt(r.target)} м</small>` : '';
-    const title = isThread(drum.cableId) ? cableLabel(drum.cableId) + diameterLabel(drum.finalDiameter) : `${optionFor(drum.cableId)?.brand ?? cableLabel(drum.cableId)} ${fmt(drum.section)}`;
+    const title = isThread(drum.cableId) ? cableLabel(drum.cableId) + diameterLabel(drum.finalDiameter) : `${cableLabel(drum.cableId)} ${fmt(drum.section)}`;
     const cue = status === 'done' ? '' : r.errors.length ? 'Перевір довжину' : r.target === 0 ? 'Перевір зупинку' : r.transition ? r.events.length ? r.events.map(event => `№${event.extruder}: ${fmt(event.at)} м`).join(' · ') + (r.setupChange ? ' · стоп' : '') : 'Перевір зміну барвника' : r.cableChange ? isThread(drum.cableId) ? 'Зміна нитки' : 'Зміна жили' : r.headChange ? 'Змінити розсікач' : r.modeChange ? 'Перемкнути екструдери' : r.matrixChange ? 'Змінити матрицю' : '';
     const priorClass = coreClass(state.drums[i - 1]?.coreClass), currentClass = coreClass(drum.coreClass);
     const classChange = status !== 'done' && priorClass && currentClass && priorClass !== currentClass ? `Жила: ${currentClass} клас` : '';
     const journal = numbering.get(drum.id);
     const cues = cue ? (r.transition && r.events.length ? 'Барвник ' : '') + cue : '';
-    return `${journal == null ? '' : `<span class="journal-number" title="Номер у журналі">№${journal}</span>`}${isThread(drum.cableId) ? '' : swatch(drum.color)}<span class="sr-only">${streamLabel(drum)}. </span><span class="drum-title"><b>${esc(title)}</b>${classChange ? `<small class="queue-class-change">${esc(classChange)}</small>` : ''}${drum.marking ? '<small class="queue-alert">Принтер · до 150 м/хв</small>' : ''}${cues ? `<small class="queue-alert">${esc(cues)}</small>` : ''}</span><span class="drum-length"><b>${fmt(number(drum.length) === null ? null : number(drum.length) / 1000, 3)} км</b>${screen}</span>`;
+    return `${journal == null ? '' : `<span class="journal-number" title="Номер у журналі">№${journal}</span>`}${isThread(drum.cableId) ? '' : swatch(drum.color)}<span class="sr-only">${streamLabel(drum)}. </span><span class="drum-title"><b>${esc(title)}${drum.coreNumber ? ' №' + drum.coreNumber : ''}</b>${classChange ? `<small class="queue-class-change">${esc(classChange)}</small>` : ''}${drum.marking ? '<small class="queue-alert">Принтер · до 150 м/хв</small>' : ''}${cues ? `<small class="queue-alert">${esc(cues)}</small>` : ''}</span><span class="drum-length"><b>${fmt(number(drum.length) === null ? null : number(drum.length) / 1000, 3)} км</b>${screen}</span>`;
 
   }
   function neighborIndex(i, direction) {
@@ -374,7 +377,7 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
     const modeField = `<label class="drum-mode-picker" data-mode-picker ${modePicker(drum) ? '' : 'hidden'}>Екструдери<select data-field="mode" ${locked}><option value="" ${!drum.mode ? 'selected' : ''}>Авто</option><option value="single" ${drum.mode === 'single' ? 'selected' : ''}>1</option><option value="dual" ${drum.mode === 'dual' ? 'selected' : ''}>2</option></select></label><label data-class-picker ${isThread(drum.cableId) ? 'hidden' : ''}>Клас жили<select data-field="coreClass" ${locked}>${classOptions(drum.coreClass)}</select></label>`;
     return `<article class="card drum queue-card ${status === 'active' ? 'is-active' : status === 'done' ? 'is-done' : ''}" data-drum="${esc(drum.id)}" data-status="${status}" data-color="${esc(drum.color)}" style="--done-color:${COLORS.find(c => c.id === drum.color)?.hex ?? '#aaa'}">
       <div class="queue-row"><button class="drag-handle icon-button" type="button" data-drag-handle aria-label="Перетягнути: ${esc(label)}. Стрілки переміщують вгору та вниз.">☰</button>
-      <details class="drum-details" data-details="${esc(drum.id)}" ${opened.has(drum.id) ? 'open' : ''}><summary class="drum-summary">${compact(drum, i)}</summary><div class="drum-fields"><div class="form-grid"><label>Провід<select data-field="cableId" ${locked}>${options(drum.cableId)}</select></label><label ${isThread(drum.cableId) ? 'hidden' : ''}>Переріз, мм²<select data-field="section" ${locked}>${sections(drum.cableId, drum.section)}</select></label><label data-diameter-picker ${isThread(drum.cableId) ? '' : 'hidden'}>Фінальний діаметр, мм<input data-field="finalDiameter" inputmode="decimal" maxlength="12" value="${esc(drum.finalDiameter)}" placeholder="Із завдання" ${locked}></label><label data-color-picker ${isThread(drum.cableId) ? 'hidden' : ''}>Колір<select data-field="color" ${locked}>${colorOptions(drum.color)}</select></label>${modeField}<label>Потрібна довжина, м<input data-field="length" inputmode="numeric" value="${esc(drum.length)}" maxlength="20" ${locked}></label><label>Примітка до барабана<input data-field="name" maxlength="80" value="${esc(drum.name)}"></label><label>Пробій / з’єднання, м<input data-field="breakdowns" maxlength="4002" placeholder="3682; 9240" value="${esc(combinedMarks(drum))}"></label></div><p class="quiet">Пробої та з’єднання вказуй за загальним лічильником у метрах, через крапку з комою.</p><div data-output="${esc(drum.id)}">${output(drum, i)}</div><p class="drum-transition" data-transition="${esc(drum.id)}" ${transitionText(drum, i) ? '' : 'hidden'}>${esc(transitionText(drum, i))}</p>${locked ? '<p class="quiet">Для редагування поверни запис до черги.</p>' : ''}</div></details></div>
+      <details class="drum-details" data-details="${esc(drum.id)}" ${opened.has(drum.id) ? 'open' : ''}><summary class="drum-summary">${compact(drum, i)}</summary><div class="drum-fields"><div class="form-grid"><label>Провід<select data-field="cableId" ${locked}>${options(drum.cableId)}</select></label><label ${isThread(drum.cableId) ? 'hidden' : ''}>Переріз, мм²<select data-field="section" ${locked}>${sections(drum.cableId, drum.section)}</select></label><label data-diameter-picker ${isThread(drum.cableId) ? '' : 'hidden'}>Фінальний діаметр, мм<input data-field="finalDiameter" inputmode="decimal" maxlength="12" value="${esc(drum.finalDiameter)}" placeholder="Із завдання" ${locked}></label><label data-color-picker ${isThread(drum.cableId) ? 'hidden' : ''}>Колір<select data-field="color" ${locked}>${colorOptions(drum.color)}</select></label>${modeField}<label>Потрібна довжина, м<input data-field="length" inputmode="numeric" value="${esc(drum.length)}" maxlength="20" ${locked}></label><label>Примітка до барабана<input data-field="name" maxlength="80" value="${esc(drum.name)}"></label><label>Пробій / з’єднання, м<input data-field="breakdowns" maxlength="4002" placeholder="3682; 9240" value="${esc(combinedMarks(drum))}"></label></div><p class="quiet">Пробої та з’єднання вказуй за загальним лічильником у метрах, через крапку з комою.</p><button class="secondary" data-action="control" type="button">Контроль і журнал</button><div data-output="${esc(drum.id)}">${output(drum, i)}</div><p class="drum-transition" data-transition="${esc(drum.id)}" ${transitionText(drum, i) ? '' : 'hidden'}>${esc(transitionText(drum, i))}</p>${locked ? '<p class="quiet">Для редагування поверни запис до черги.</p>' : ''}</div></details></div>
       <div class="drum-actions"><button type="button" class="queue-status" data-action="cycle-status" data-current-status="${status}" aria-label="${statusLabel}. ${nextLabel}" title="${nextLabel}">${statusLabel}</button><details class="queue-more"><summary aria-label="Інші дії" title="Інші дії">⋯</summary><div class="order-controls"><button type="button" class="cable-info icon-button" data-action="info" aria-label="Налаштування: ${esc(label)}" title="Налаштування проводу">ⓘ</button><button type="button" class="icon-button" data-action="up" aria-label="Перемістити вгору" ${neighborIndex(i, -1) < 0 ? 'disabled' : ''}>↑</button><button type="button" class="icon-button" data-action="down" aria-label="Перемістити вниз" ${neighborIndex(i, 1) < 0 ? 'disabled' : ''}>↓</button><button type="button" class="icon-button" data-action="remove" aria-label="Прибрати запис">×</button></div></details></div>
       </article>`;
   }
@@ -426,6 +429,7 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
       ${r.coiling && !r.errors.length ? `<p class="player-dye">Бухтовка: ${fmt(r.production.coils)} × ${fmt(r.production.size)} м · додатково ${fmt(r.production.waste)} м</p>` : ''}
       ${transitionText(drum, index) ? `<p class="player-next">${esc(transitionText(drum, index))}</p>` : ''}
       ${r.transition && !r.errors.length ? `<div class="player-restart"><label>Показ після запуску, коли кабель якісний, м<input data-restart-counter inputmode="numeric" maxlength="15" value="${esc(restartCounters.get(drum.id) ?? '')}" placeholder="Наприклад, 14871"></label><p>Перекидання: <strong data-restart-target>—</strong> <small>м · фактичний показ + 170 м</small></p></div>` : ''}
+      <button type="button" class="secondary" data-player="control">Контроль і журнал${info.warnings?.length ? ' · Звірити' : ''}</button>
       <p class="player-source">≈ орієнтовне значення · — дані відсутні</p>
       <div class="player-controls"><button type="button" class="secondary" data-player="previous" ${index === 0 ? 'disabled' : ''}>← Попередній</button><button type="button" class="secondary" data-player="next" ${index === state.drums.length - 1 ? 'disabled' : ''}>Наступний →</button></div>`;
     refreshRestart(panel, drum.id);
@@ -444,6 +448,11 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
     const button = event.target.closest('[data-player]');
     if (!button || button.disabled) return;
     const index = state.drums.findIndex(drum => drum.id === playerId);
+    if (button.dataset.player === 'control' && index >= 0) {
+      const drum = state.drums[index];
+      openControl(drum, setup(drum), numbering.get(drum.id), nextDrum(index));
+      return;
+    }
     const next = index + (button.dataset.player === 'next' ? 1 : -1);
     if (next < 0 || next >= state.drums.length) return;
     playerId = state.drums[next].id;
@@ -503,7 +512,19 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
     }
     if (event.target.dataset.jobColor) {
       const color = event.target.dataset.jobColor;
-      job.colors = event.target.checked ? [...new Set([...job.colors, color])] : job.colors.filter(c => c !== color);
+      if (event.target.checked && !job.colors.includes(color)) job.colors.push(color);
+      if (!event.target.checked) job.colors = job.colors.filter(c => c !== color);
+      job.cores = job.colors.length;
+    } else if (field === 'blackCount') {
+      const n = Number(event.target.value);
+      if (!Number.isInteger(n) || n < 1 || n > MAX_DRUMS) {
+        event.target.value = job.colors.filter(c => c === 'black').length;
+        $('job-message').textContent = 'Кількість чорних жил має бути від 1 до ' + MAX_DRUMS;
+        return;
+      }
+      const start = job.colors.indexOf('black');
+      job.colors = job.colors.filter(c => c !== 'black');
+      job.colors.splice(start, 0, ...Array(n).fill('black'));
       job.cores = job.colors.length;
     } else if (field) {
       if (field === 'urgent' || field === 'coiling') job[field] = event.target.checked;
@@ -519,7 +540,7 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
       job.cores = job.colors.length;
     } else return;
     state.planDirty = true; persist(); $('job-message').textContent = '';
-    if (field === 'cableId') renderJobs();
+    if (field === 'cableId' || event.target.dataset.jobColor === 'black') renderJobs();
     else card.querySelector('[data-job-total]').textContent = jobTotal(job);
     renderSummary();
   }
@@ -570,6 +591,7 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
     const drum = state.drums.find(d => d.id === card.dataset.drum);
     drum[field] = field === 'section' ? Number(event.target.value) : field === 'coiling' ? event.target.value === 'true' : event.target.value;
     if (field === 'breakdowns') delete drum.joints;
+    if (field === 'color' && drum.color !== 'black') delete drum.coreNumber;
     if (field === 'coreClass') { if (coreClass(event.target.value)) drum.coreClass = coreClass(event.target.value); else delete drum.coreClass; }
     if (field === 'mode' && !['single', 'dual'].includes(drum.mode)) delete drum.mode;
     if (field === 'cableId') {
@@ -590,6 +612,11 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
     const button = event.target.closest('[data-action]'); if (!button || button.disabled) return;
     const i = state.drums.findIndex(d => d.id === button.closest('[data-drum]').dataset.drum);
     if (i < 0) return;
+    if (button.dataset.action === 'control') {
+      const drum = state.drums[i];
+      openControl(drum, setup(drum), numbering.get(drum.id), nextDrum(i));
+      return;
+    }
     if (button.dataset.action === 'info') { onCableInfo?.(state.drums[i]); return; }
     if (button.dataset.action === 'cycle-status') {
       const drum = state.drums[i], desired = nextDrumStatus(drum), assigned = journalNumbers(state.drums, state.journalLast).get(drum.id);

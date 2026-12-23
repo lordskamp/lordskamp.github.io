@@ -1,6 +1,6 @@
-import { number, positive } from './core.js?v=27';
-import { TRIAL_LIMIT, OPERATOR_REFERENCE, OPERATOR_HANDWRITTEN } from './operator-data.js';
-import { referenceFor } from './reference-data.js';
+import { number, positive } from './core.js?v=57';
+import { TRIAL_LIMIT, OPERATOR_REFERENCE, OPERATOR_HANDWRITTEN } from './operator-data.js?v=57';
+import { referenceFor } from './reference-data.js?v=57';
 
 // A trial at another speed of the same recipe, not a forecast for a new wire section.
 export function trialRpm(recipe, target, color) {

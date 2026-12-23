@@ -1,4 +1,4 @@
-import { number, positive } from './core.js?v=27';
+import { number, positive } from './core.js?v=57';
 
 // Operator's approximate advance for EXTRUDER 2, confirmed 19.10.2026.
 // No screw RPM or line speeds were supplied for these anchors: do not turn

@@ -1,6 +1,5 @@
-import { CATALOG_OPTIONS } from './catalog-options.js?v=27';
-import { COLORS } from './core.js?v=29';
-import { parseJobLengths } from './planner.js?v=34';
+import { CATALOG_OPTIONS } from './catalog-options.js?v=57';
+import { parseJobLengths, validCoreColors } from './planner.js?v=57';
 
 // The printed total is a cross-check, not another drum.
 export function photoLengthStatus(lengthsText, totalText) {
@@ -30,7 +29,7 @@ export function photoRowsToJobs(rows, makeId = () => crypto.randomUUID()) {
     const lengthsText = typeof row.lengthsText === 'string' ? row.lengthsText.trim() : '';
     const parsed = parseJobLengths(lengthsText);
     if (!option || option.coreKind === 'thread' || !option.sections.includes(section)) errors.push(`${label}: уточни марку і переріз.`);
-    if (!colors.length || colors.some(color => !COLORS.some(item => item.id === color)) || new Set(colors).size !== colors.length) errors.push(`${label}: уточни кольори.`);
+    if (!validCoreColors(colors)) errors.push(`${label}: уточни кольори.`);
     if (parsed.errors.length || !parsed.lengths.length) errors.push(`${label}: уточни довжини барабанів.`);
     if (row.totalKm !== null && row.totalKm !== undefined && String(row.totalKm).trim() !== '') {
       const total = parseJobLengths(String(row.totalKm));

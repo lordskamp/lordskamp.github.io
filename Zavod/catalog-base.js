@@ -1,8 +1,8 @@
-import { CATALOG_OPTIONS } from './catalog-options.js?v=27';
-import { RECIPES } from './data.js';
-import { ALL_CARDS } from './reference-data.js?v=27';
-import { hasPv3Modes, pv3Recipe, modeFor } from './pv3-modes.js?v=27';
-import { positive } from './core.js?v=27';
+import { CATALOG_OPTIONS } from './catalog-options.js?v=57';
+import { RECIPES } from './data.js?v=57';
+import { ALL_CARDS } from './reference-data.js?v=57';
+import { hasPv3Modes, pv3Recipe, modeFor } from './pv3-modes.js?v=57';
+import { positive } from './core.js?v=57';
 
 export { CATALOG_OPTIONS };
 export const CATALOG_CABLES = CATALOG_OPTIONS;
@@ -49,7 +49,7 @@ export function practicalFor(optionId, section, catalog, mode, color = 'blue', o
   const finalDiameter = positive(options.finalDiameter);
   // The internal thread section is only a catalog slot. Untagged legacy
   // records and other final diameters cannot supply this size's settings.
-  const applied = [...(catalog?.recipes ?? []), ...(catalog?.calibrations ?? [])].filter(row => !row.deletedAt && !row.withdrawnAt
+  const applied = [...(catalog?.recipes ?? []), ...(catalog?.calibrations ?? [])].filter(row => !row.deletedAt && !row.withdrawnAt && !row.retired
     && (option.coreKind !== 'thread' || finalDiameter !== null && positive(row.finalDiameter) === finalDiameter));
   const rows = applied.filter(row => (row.baseId || row.id) === base.id && (!row.optionId || row.optionId === option.id));
   const byLatest = (a, b) => Number(Boolean(b.optionId)) - Number(Boolean(a.optionId)) || String(b.updatedAt ?? b.createdAt ?? '').localeCompare(String(a.updatedAt ?? a.createdAt ?? '')) || Number(b.revision ?? 0) - Number(a.revision ?? 0);
@@ -62,24 +62,35 @@ export function practicalFor(optionId, section, catalog, mode, color = 'blue', o
   const candidates = rows.filter(row => row.origin === 'measurement' && (!['single', 'dual'].includes(desiredMode) || row.mode === desiredMode));
   const geometryRows = rows.filter(row => row.origin === 'measurement' && (row.mode === desiredMode || row.mode === 'unknown')).sort(byLatest);
   const latest = candidates.sort(byLatest)[0] ?? geometryRows[0];
+  let original = rows.find(row => row.origin !== 'measurement' && row.color === 'all') ?? { ...base, baseId: base.id, color: 'all', origin: 'handwritten', revision: 0,
+    ...(option.coreKind === 'thread' && finalDiameter !== null ? { finalDiameter } : {}) };
+  const selectedMode = desiredMode ?? modeFor(option, color, original.mode === 'unknown' ? option.mode : original.mode);
+  if (hasPv3Modes(option) && selectedMode) original = { ...pv3Recipe(original, selectedMode), color: 'all' };
+  else if (['single', 'dual'].includes(selectedMode) && selectedMode !== original.mode) {
+    original = { ...original, mode: selectedMode, extruder1: null, extruder2: null, maxSpeed: null, colorLead1: null, colorLead2: null };
+  }
   if (latest) {
-    const merged = { ...latest, mode: ['single', 'dual'].includes(desiredMode) ? desiredMode : latest.mode, color: 'all', fieldSources: {} };
+    const merged = { ...latest, uncertain: [...new Set([...(original.uncertain ?? []), ...(latest.uncertain ?? [])])], mode: ['single', 'dual'].includes(desiredMode) ? desiredMode : latest.mode, color: 'all', fieldSources: {} };
+    const measuredSpeed = candidates.find(r => r.mode === merged.mode && positive(r.maxSpeed));
+    if (measuredSpeed) merged.printerLimited = measuredSpeed.printerLimited === true;
     for (const key of ['extruder1', 'extruder2', 'maxSpeed', 'dorn', 'matrix', 'sikoraWire', 'sikoraOuter', 'colorLead1', 'colorLead2']) {
       const geometry = ['dorn', 'matrix', 'sikoraWire', 'sikoraOuter'].includes(key);
       const source = (geometry ? geometryRows : candidates).find(row => (row.mode === merged.mode || geometry && row.mode === 'unknown')
         && (option.coreKind !== 'thread' || geometry || ['single', 'dual'].includes(merged.mode))
         && typeof row[key] === 'number' && Number.isFinite(row[key]) && (key.startsWith('colorLead') ? row[key] >= 0 : row[key] > 0));
-      merged[key] = source?.[key] ?? null;
-      if (source) merged.fieldSources[key] = { measurementId: source.measurementId ?? source.id, source: source.source, updatedAt: source.updatedAt };
+      const handwritten = original.mode === merged.mode || geometry ? original[key] : null;
+      // Never pair a handwritten RPM with a different measured line speed.
+      const compatible = !key.startsWith('extruder') || !measuredSpeed || measuredSpeed.maxSpeed === original.maxSpeed;
+      merged[key] = source?.[key] ?? (compatible ? handwritten ?? null : null);
+      if (source) {
+        const matched = key.startsWith('extruder') && source[key] === original[key] && original.mode === merged.mode;
+        merged.fieldSources[key] = { origin: 'measurement', measurementId: source.measurementId ?? source.id,
+          source: source.source, updatedAt: source.updatedAt, speed: positive(source.maxSpeed) ?? (matched ? positive(original.maxSpeed) : null) };
+      } else if (merged[key] != null) {
+        merged.fieldSources[key] = { origin: 'handwritten', source: original.source, speed: positive(original.maxSpeed) };
+      }
     }
     return merged;
-  }
-  const original = rows.find(row => row.origin !== 'measurement' && row.color === 'all') ?? { ...base, baseId: base.id, color: 'all', origin: 'handwritten', revision: 0,
-    ...(option.coreKind === 'thread' && finalDiameter !== null ? { finalDiameter } : {}) };
-  const selectedMode = desiredMode ?? modeFor(option, color, original.mode === 'unknown' ? option.mode : original.mode);
-  if (hasPv3Modes(option) && selectedMode) return { ...pv3Recipe(original, selectedMode), color: 'all' };
-  if (['single', 'dual'].includes(selectedMode) && selectedMode !== original.mode) {
-    return { ...original, mode: selectedMode, extruder1: null, extruder2: null, maxSpeed: null, colorLead1: null, colorLead2: null };
   }
   return original;
 }

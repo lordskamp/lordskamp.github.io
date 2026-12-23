@@ -112,11 +112,11 @@ test('black and yellow-green always require dual metal operation; ordinary colou
   for (const color of ['blue', 'black', 'yellow-green']) assert.equal(modeFor(catalogOption('thread-bundle'), color, 'dual'), 'single');
 });
 
-test('назви не містять напругу, але початкові специфікації та ідентифікатори збережені', () => {
-  assert(CATALOG_OPTIONS.every(option => !/\d\s*(?:кВ|В|кВт|Вт)\b/u.test(option.label)));
+test('напруга в назві розрізняє YSLY, початкові специфікації та ідентифікатори збережені', () => {
+  assert(CATALOG_OPTIONS.every(option => option.cardId === 'ysly-1000' || !/\d\s*(?:кВ|В|кВт|Вт)$/u.test(option.label)));
   assert.equal(catalogOption('pvs-380--pvs').label,'ПВС');
   assert.equal(catalogOption('pvs-380--pvs').specification,'380 В');
   assert.equal(catalogOption('vvg-p-066--vvgng-p').label,'ВВГнг-П');
-  assert.equal(catalogOption('vvg3--vvgz').label,'ВВГз · клас 3');
+  assert.equal(catalogOption('vvg3--vvgz').label,'ВВГ3 · клас 3');
   assert.equal(catalogOption('ysly-1000--ysly-jz').specification,'600/1000 В');
 });

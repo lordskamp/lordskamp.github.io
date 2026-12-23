@@ -27,7 +27,7 @@ body.compact .app{padding:8px 8px 12px 21px}body.compact h1{font-size:15px;margi
     else if(rounded.some(function(v,i){return v===0||(i>0&&v===rounded[i-1])}))message='Перевір пробої після округлення до 10 м.';
     else if(state.marks.endsWith(','))message='Введи наступний пробій.';
     var prev=0, parts=rounded.concat([length]).map(function(v){var part=v-prev;prev=v;return part});
-    byId('label').textContent=message?'—':'('+parts.join('+')+')';byId('screen').textContent=message?'—':String(length+marks.length*30);byId('error').textContent=message;
+    byId('label').textContent=message?'—':'('+parts.join('+')+')';byId('screen').textContent=message?'—':String(length);byId('error').textContent=message;
     try{localStorage.setItem('splice',JSON.stringify({length:state.length,marks:state.marks}))}catch(e){}
   }
   byId('length').addEventListener('click',function(){state.active='length';update()});byId('marks').addEventListener('click',function(){state.active='marks';update()});

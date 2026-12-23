@@ -1,8 +1,9 @@
-import { CABLES, RECIPES } from './data.js';
-import { optionFor } from './catalog-base.js?v=27';
-import { colorName } from './core.js?v=27';
-import { API_URL } from './config.js?v=3';
-import { PUBLIC_CALIBRATIONS, CALIBRATION_SNAPSHOT } from './calibration-snapshot.js?v=27';
+import { CABLES, RECIPES } from './data.js?v=57';
+import { ALL_CARDS, SOURCE_ANNOTATIONS } from './reference-data.js?v=57';
+import { CATALOG_OPTIONS, optionFor, baseFor } from './catalog-base.js?v=57';
+import { colorName } from './core.js?v=57';
+import { API_URL } from './config.js?v=57';
+import { PUBLIC_CALIBRATIONS, CALIBRATION_SNAPSHOT } from './calibration-snapshot.js?v=57';
 const CACHE = 'zavod-shared-table-v1';
 export const FIELDS = [['extruder1', 'Оберти №1, об/хв'], ['extruder2', 'Оберти №2, об/хв'], ['sikoraWire', 'SIKORA: діаметр жили, мм'], ['sikoraOuter', 'SIKORA: з ізоляцією, мм'], ['dorn', 'Дорн, мм'], ['matrix', 'Матриця, мм'], ['maxSpeed', 'Робоча швидкість, м/хв'], ['colorLead1', 'Зміна кольору №1 до зупинки, м'], ['colorLead2', 'Зміна кольору №2 за, м']];
 export function baseline() {
@@ -14,10 +15,11 @@ export function baseline() {
 // back to an authoritative server result or silently resurrect a removed row.
 export function withOfflineCalibrations(catalog) {
   if (catalog.calibrationAuthority === 'server' || catalog.source === 'server' || typeof catalog.lastSyncedAt === 'string') return catalog;
-  const existing = [...(catalog.recipes ?? []), ...(catalog.calibrations ?? [])];
+  const retained = (catalog.calibrations ?? []).filter(row => !row.bundledCalibration || row.deletedAt || row.withdrawnAt || row.retired);
+  const existing = [...(catalog.recipes ?? []), ...retained];
   const identity = row => `${row.optionId ?? row.cableId}|${row.section}|${row.mode}`;
   const present = new Set(existing.filter(row => row.origin === 'measurement' || row.deletedAt || row.withdrawnAt || row.retired).map(identity));
-  return { ...catalog, calibrations: [...(catalog.calibrations ?? []), ...PUBLIC_CALIBRATIONS.filter(row => !present.has(identity(row))).map(row => ({ ...row }))],
+  return { ...catalog, calibrations: [...retained, ...PUBLIC_CALIBRATIONS.filter(row => !present.has(identity(row))).map(row => ({ ...row }))],
     calibrationSnapshot: CALIBRATION_SNAPSHOT };
 }
 export function cachedCatalog() {
@@ -65,10 +67,21 @@ export function csv(catalog) {
     if (typeof value === 'string' && /^[\s]*[=+@-]/.test(text)) text = "'" + text;
     return '"' + text.replaceAll('"', '""') + '"';
   };
-  const headers = ['Марка', 'Переріз, мм²', 'Колір', 'Режим', ...FIELDS.map(([, label]) => label), 'Джерело', 'Примітки', 'Дата', 'Версія'];
-  const rows = catalog.recipes.map(row => {
-    const cable = catalog.cables.find(cable => cable.id === (row.optionId ?? row.cableId)) ?? optionFor(row.optionId ?? row.cableId);
-    return [cable?.label ?? CABLES.find(cable => cable.id === row.cableId)?.label, cable?.coreKind === 'thread' ? 'Нитка' : row.section, row.color === 'all' ? 'Усі кольори' : colorName(row.color), { single: 'Тільки №1', dual: '№1 і №2', unknown: 'Не уточнено' }[row.mode], ...FIELDS.map(([key]) => row[key]), row.source, [...(row.notes || []), ...(row.uncertain || [])].join(' | '), row.updatedAt, row.revision];
+  const headers = ['Марка', 'Переріз, мм²', 'Колір', 'Режим', ...FIELDS.map(([, label]) => label), 'Джерело', 'Примітки', 'Дата', 'Версія', 'Тип', 'ID заміру', 'ID варіанта', 'База', 'Ліміт принтера', 'Статус'];
+  const present = new Set(catalog.recipes.map(row => row.measurementId ?? row.id));
+  const rows = [...catalog.recipes, ...(catalog.calibrations ?? []).filter(row => !present.has(row.measurementId ?? row.id))].map(row => {
+    const cable = optionFor(row.optionId ?? row.cableId) ?? catalog.cables.find(cable => cable.id === row.cableId);
+    return [cable?.label ?? CABLES.find(cable => cable.id === row.cableId)?.label, cable?.coreKind === 'thread' ? 'Нитка' : row.section, row.color === 'all' ? 'Усі кольори' : colorName(row.color), { single: 'Тільки №1', dual: '№1 і №2', unknown: 'Не уточнено' }[row.mode], ...FIELDS.map(([key]) => row[key]), row.source, [...(row.notes || []), ...(row.uncertain || [])].join(' | '), row.updatedAt, row.revision, row.origin,
+      row.measurementId, row.optionId, row.baseId, row.printerLimited ? 150 : null, row.deletedAt || row.withdrawnAt || row.retired ? 'відкликано' : 'активний'];
   });
   return '\uFEFF' + [headers, ...rows].map(row => row.map(quote).join(';')).join('\r\n');
+}
+
+export function catalogArchive(catalog) {
+  return { version: 1, exportedAt: new Date().toISOString(), source: catalog.source,
+    recipeRevisions: catalog.recipeRevisions ?? {}, snapshot: catalog.calibrationSnapshot, lastSyncedAt: catalog.lastSyncedAt,
+    recipes: catalog.recipes, calibrations: catalog.calibrations ?? [], handwritten: RECIPES,
+    annotations: SOURCE_ANNOTATIONS, cards: ALL_CARDS, options: CATALOG_OPTIONS.map(option => ({
+      ...option, bases: option.sections.map(section => baseFor(option.id, section).id),
+    })) };
 }
