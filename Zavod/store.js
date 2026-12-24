@@ -1,9 +1,9 @@
-import { CABLES, RECIPES } from './data.js?v=57';
-import { ALL_CARDS, SOURCE_ANNOTATIONS } from './reference-data.js?v=57';
-import { CATALOG_OPTIONS, optionFor, baseFor } from './catalog-base.js?v=57';
-import { colorName } from './core.js?v=57';
-import { API_URL } from './config.js?v=57';
-import { PUBLIC_CALIBRATIONS, CALIBRATION_SNAPSHOT } from './calibration-snapshot.js?v=57';
+import { CABLES, RECIPES } from './data.js?v=58';
+import { ALL_CARDS, SOURCE_ANNOTATIONS } from './reference-data.js?v=58';
+import { CATALOG_OPTIONS, optionFor, baseFor } from './catalog-base.js?v=58';
+import { colorName } from './core.js?v=58';
+import { API_URL } from './config.js?v=58';
+import { PUBLIC_CALIBRATIONS, CALIBRATION_SNAPSHOT } from './calibration-snapshot.js?v=58';
 const CACHE = 'zavod-shared-table-v1';
 export const FIELDS = [['extruder1', 'Оберти №1, об/хв'], ['extruder2', 'Оберти №2, об/хв'], ['sikoraWire', 'SIKORA: діаметр жили, мм'], ['sikoraOuter', 'SIKORA: з ізоляцією, мм'], ['dorn', 'Дорн, мм'], ['matrix', 'Матриця, мм'], ['maxSpeed', 'Робоча швидкість, м/хв'], ['colorLead1', 'Зміна кольору №1 до зупинки, м'], ['colorLead2', 'Зміна кольору №2 за, м']];
 export function baseline() {

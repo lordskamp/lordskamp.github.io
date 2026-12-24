@@ -183,7 +183,7 @@ test('deleted measurements are excluded from calibration', () => {
 
 test('original handwritten values can fill gaps by measured-value interpolation', () => {
   const result = predict('pvs-380', 1);
-  assert.deepEqual([result.extruder1, result.extruder2, result.workingSpeed], [62.4, 109.8, 500]);
+  assert.deepEqual([result.extruder1, result.extruder2, result.workingSpeed], [65.1, 109.8, 500]);
   assert.equal(result.rpmMethod, 'measured-values');
   assert(finitePositive(predict('pvs-380', 6).workingSpeed));
 });
@@ -333,7 +333,7 @@ test('actual and reference paired RPM remain intact even when their difference e
   assert.deepEqual([actual.effective.extruder1, actual.effective.extruder2], [40, 120]);
   assert.equal(actual.rpmConflict, undefined);
   const printed = setupFor('pvs-380--pvsng', 4, {}, 'black');
-  assert.deepEqual([printed.reference.extruder1, printed.reference.extruder2], [122, 244]);
+  assert.deepEqual([printed.reference.extruder1, printed.reference.extruder2], [null, 120]);
   assert.deepEqual([printed.effective.extruder1, printed.effective.extruder2], [printed.forecast.extruder1, printed.forecast.extruder2]);
   assert.equal(printed.rpmConflict, undefined);
 });
@@ -494,7 +494,7 @@ test('held-out ПВС 0.75 blends paired load after training-only comparison', (
     optionId: 'pvs-380--pvs', mode: 'dual', workingSpeed: target.maxSpeed, baselineRecords: training
   });
   assert.equal(target.extruder2, 100);
-  assert.equal(result.extruder2, 128.1);
+  assert.equal(result.extruder2, 134.3);
   assert.equal(result.fieldMethods.extruder2, 'validated-secondary-blend-at-selected-speed');
   assert.equal(result.fieldConfidence.extruder2, 'low');
   assert(result.fieldAnchors.extruder2.every(anchor => anchor.section !== target.section));

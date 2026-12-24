@@ -16,17 +16,16 @@ const card = id => REFERENCE_CARDS.find(c => c.id === id);
 const optionId = 'h05-en--h05vv-f';
 const dual = (id, section) => setupFor(id, section, baseline(), 'black');
 
-test('technology cards preserve competing editions and null zones', () => {
+test('technology cards use the PDF values and null zones', () => {
   const cards = REFERENCE_CARDS.filter(c => c.profile);
   assert.equal(cards.length, 15);
   assert.equal(cards.flatMap(c => c.rows).length, 84);
   const pvs = card('pvs-380').rows[1];
-  assert.deepEqual([pvs.photo.rpm1, pvs.photo.rpm2, pvs.pdf.rpm1, pvs.pdf.rpm2, pvs.pdf.sikoraPDF], [120,240,null,120,2.2]);
-  assert.equal(pvs.matrix, 2);
-  assert.equal(pvs.pdf.matrix, 2.1);
+  assert.deepEqual([pvs.rpm1, pvs.rpm2, pvs.sikoraPDF], [null,120,2.2]);
+  assert.equal(pvs.matrix, 2.1);
   assert.deepEqual(card('h05-en').rows.map(r => r.dorn), [1.25,1.35,1.65,2.15,2.65,3.2]);
   assert.equal(card('h05-en').rows.at(-1).matrix, 4.6);
-  assert.equal(card('h05-en').rows.at(-1).photo.matrix, null);
+  assert.equal(dual('pvs-380--pvsng', .75).reference.sikoraOuter, 2.2);
   assert.equal(card('ysly-shared').rows.at(-1).matrix, 4.25);
   assert.equal(card('ysly-shared').profile.e2[4], null);
   assert.equal(card('h07v-k').rows.at(-2).outerNom, 4.12);

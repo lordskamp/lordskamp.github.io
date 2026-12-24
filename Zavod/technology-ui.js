@@ -1,15 +1,14 @@
-import { fmt, number, colorName } from './core.js?v=57';
-import { PIGMENTS } from './technology.js?v=57';
-import { findVariants } from './catalog-options.js?v=57';
-import { csv, catalogArchive } from './store.js?v=57';
-import { scaleColorLead } from './color-lead.js?v=57';
+import { fmt, number, colorName } from './core.js?v=58';
+import { PIGMENTS } from './technology.js?v=58';
+import { findVariants } from './catalog-options.js?v=58';
+import { csv, catalogArchive } from './store.js?v=58';
+import { scaleColorLead } from './color-lead.js?v=58';
 
 const journalKey = 'zavod-control-v1';
 const esc = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 const show = v => v == null ? '—' : typeof v === 'number' ? fmt(v, 3) : esc(v);
 const fields = { extruder1: '№1', extruder2: '№2', workingSpeed: 'м/хв', dorn: 'Дорн', matrix: 'Матриця',
   sikoraWire: 'SIKORA 1', sikoraOuter: 'SIKORA 2', colorLead1: 'Барва 1, м', colorLead2: 'Барва 2, м' };
-const sourceLabels = { ...fields, rpm1: '№1', rpm2: '№2', wireNom: 'Ø жили', outerNom: 'Ø зовн.', pvcKgKm: 'ПВХ кг/км', sikoraPDF: 'SIKORA' };
 const table = (heads, rows) => `<table><thead><tr>${heads.map(h => '<th>' + esc(h) + '</th>').join('')}</tr></thead><tbody>${rows.map(row => '<tr>' + row.map(v => '<td>' + show(v) + '</td>').join('') + '</tr>').join('')}</tbody></table>`;
 const details = (title, body) => `<details><summary>${esc(title)}</summary>${body}</details>`;
 
@@ -66,7 +65,6 @@ export function comparison(info) {
     row.speedAlternative && 'Режим · ' + esc(row.speedAlternative) + ' м/хв',
     info.forecast.borrowedFrom?.length && 'Аналоги прогнозу · ' + esc(info.forecast.borrowedFrom.join(', ')),
   ].filter(Boolean).join('<br>');
-  const differences = row.differences?.length ? table(['Поле','Фото','PDF'], row.differences.map(k => [sourceLabels[k] ?? k, row.photo[k], row.pdf[k]])) : '';
   const zones = p?.e1 ? details('Температури PDF · °C', table(['Зона', '№1', '№2'], p.e1.map((v,i) => [i + 1, v, p.e2[i]]))
     + '<p>Допуск ± °C · №1 ' + show(p.tolerance?.[0]) + ' / №2 ' + show(p.tolerance?.[1]) + '</p>') : '';
   return `<p>${esc(option.label)} · ${info.noDye ? 'Нитка' : show(row.section) + ' мм² · клас ' + show(info.coreClass)}
@@ -77,13 +75,13 @@ export function comparison(info) {
     ${provenance ? details('Джерела практичних значень', provenance) : ''}
     ${info.noDye ? '' : limits(info)}
     <p>${[p && 'PDF с. ' + (p.pages ?? p.page), option.standard, option.voltage, p?.material, card.source].filter(Boolean).map(esc).join(' · ')}</p>
-    ${differences}${zones}${details('Умови й примітки карти', rules(info) + (card.notes ?? []).map(n => '<p>' + esc(n) + '</p>').join(''))}`;
+    ${zones}${details('Умови й примітки карти', rules(info) + (card.notes ?? []).map(n => '<p>' + esc(n) + '</p>').join(''))}`;
 }
 export function openTechnology(info, catalog, select) {
   const dialog = panel('Технологічна карта', comparison(info) + `
     <label>Знайти іншу карту<input type="search" placeholder="Марка або стара назва" value="${esc(info.option.brand)}"></label>
     <div class="tech-options"></div>
-    ${details('Експорт із цього пристрою', '<p>Поточні рецепти й доступні калібрування. Архів також містить редакції карт, рукописи й відповідності ID. Локальний журнал зберігається окремо.</p><button data-save="archive" class="secondary">Архів JSON</button> <button data-save="csv" class="secondary">Таблиця CSV</button> <button data-save="journal" class="secondary">Журнал JSON</button>')}`);
+    ${details('Експорт із цього пристрою', '<p>Поточні рецепти й доступні калібрування. Архів також містить карти, рукописи й відповідності ID. Локальний журнал зберігається окремо.</p><button data-save="archive" class="secondary">Архів JSON</button> <button data-save="csv" class="secondary">Таблиця CSV</button> <button data-save="journal" class="secondary">Журнал JSON</button>')}`);
   const input = dialog.querySelector('input');
   const list = dialog.querySelector('.tech-options');
   function render() {

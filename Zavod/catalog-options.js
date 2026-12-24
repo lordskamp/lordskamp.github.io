@@ -1,5 +1,5 @@
-import { REFERENCE_CARDS } from './reference-data.js?v=57';
-import { supportsSingleColorMode } from './pv3-modes.js?v=57';
+import { REFERENCE_CARDS } from './reference-data.js?v=58';
+import { supportsSingleColorMode } from './pv3-modes.js?v=58';
 
 // Names are the brands in the printed tables. A missing practicalCableId means
 // that no handwritten operating recipe has been established for this brand.
@@ -38,7 +38,7 @@ export const CATALOG_OPTIONS = [
   ...options('pvs-380', [
     ['ПВС', 'pvs', 'pvs-shvvp'], ['ПВСнг', 'pvsng'],
     ['ПВСнгд', 'pvsngd'], ['ШВВП', 'shvvp', 'pvs-shvvp'],
-  ], { suffix: '380 В', mode: 'dual', modeHint: 'У довідковій карті є оберти обох екструдерів.' }),
+  ], { suffix: '380 В', mode: 'dual', modeHint: 'У PDF наведено оберти №2. Для №1 звір замір або прогноз.' }),
   ...options('vvg-066', [
     ['ВВГ', 'vvg', 'vvg'], ['ВВГнгд', 'vvgngd'], ['ВВГнг-LS', 'vvgng-ls'],
     ['ВВГнг', 'vvgng'], ['ВВГзнг', 'vvgzng'],

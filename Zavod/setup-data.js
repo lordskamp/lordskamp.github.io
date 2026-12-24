@@ -1,11 +1,11 @@
-import { cardWarnings } from './technology.js?v=57';
-import { CATALOG_OPTIONS, optionFor, referenceCard, baseFor, practicalFor } from './catalog-base.js?v=57';
-import { RECIPES } from './data.js?v=57';
-import { SOURCE_ANNOTATIONS } from './reference-data.js?v=57';
-import { forecastFor } from './forecast.js?v=57';
-import { number, firstSpeed, secondSpeed } from './core.js?v=57';
-import { hasPv3Modes, modeFor, supportsSingleColorMode } from './pv3-modes.js?v=57';
-import { threadSetup, threadDiameters } from './thread-settings.js?v=57';
+import { cardWarnings } from './technology.js?v=58';
+import { CATALOG_OPTIONS, optionFor, referenceCard, baseFor, practicalFor } from './catalog-base.js?v=58';
+import { RECIPES } from './data.js?v=58';
+import { SOURCE_ANNOTATIONS } from './reference-data.js?v=58';
+import { forecastFor } from './forecast.js?v=58';
+import { number, firstSpeed, secondSpeed } from './core.js?v=58';
+import { hasPv3Modes, modeFor, supportsSingleColorMode } from './pv3-modes.js?v=58';
+import { threadSetup, threadDiameters } from './thread-settings.js?v=58';
 
 export const VALUE_LABELS = { practical: 'Практичні', reference: 'Довідкові', forecast: 'Прогнозовані', manual: 'Орієнтовно · за твоєю швидкістю', rule: 'За налаштуванням' };
 const metric = row => ({
@@ -50,7 +50,7 @@ export function setupFor(optionId, section, catalog, color = 'blue', options = {
   const annotations = SOURCE_ANNOTATIONS.filter(annotation => annotation[0] === card.source && annotation[2] === Number(section) && (annotation[1] === option.brand || annotation[1] === 'ПВС / ШВВП' && ['ПВС','ШВВП'].includes(option.brand)));
   const handwrittenAnnotation = annotations.find(annotation => annotation[3].startsWith('Шнек'));
   const reference = { extruder1: row.rpm1, extruder2: row.rpm2, workingSpeed: row.maxSpeed,
-    dorn: row.dornText ?? row.dorn, matrix: row.matrixText ?? row.matrix, sikoraWire: null, sikoraOuter: null, colorLead1: null, colorLead2: null };
+    dorn: row.dornText ?? row.dorn, matrix: row.matrixText ?? row.matrix, sikoraWire: null, sikoraOuter: row.sikoraPDF ?? null, colorLead1: null, colorLead2: null };
   // A source with an established extruder mode cannot supply operating values
   // for a different mode. PV3's source has separately confirmed single/dual rows.
   const sourceMode = option.referenceMode ?? option.mode;
@@ -111,7 +111,7 @@ export function setupFor(optionId, section, catalog, color = 'blue', options = {
     const compatibleForecast = !rpm || (number(basis) > 0 && number(selectedSpeed) > 0 && number(basis) === number(selectedSpeed));
     const choices = rpm
       ? [['practical', practical[key]], ['forecast', compatibleForecast ? predicted : null], ['reference', reference.workingSpeed === selectedSpeed ? reference[key] : null]]
-      : calibratedOperatingCurve && operating
+      : (key === 'sikoraOuter' && row.sikoraPDF != null) || (calibratedOperatingCurve && operating)
         ? [['practical', practical[key]], ['forecast', predicted], ['reference', reference[key] ?? nominal]]
         : [['practical', practical[key]], ['reference', reference[key] ?? nominal], ['forecast', predicted]];
     const chosen = choices.find(([,value]) => value !== null && value !== undefined && value !== '');

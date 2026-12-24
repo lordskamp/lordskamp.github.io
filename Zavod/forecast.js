@@ -1,9 +1,9 @@
-import { RECIPES } from './data.js?v=57';
-import { DEFAULT_RULES, firstSpeed, secondSpeed } from './core.js?v=57';
-import { CATALOG_OPTIONS } from './catalog-options.js?v=57';
-import { ALL_CARDS, SOURCE_ANNOTATIONS } from './reference-data.js?v=57';
-import { operatingRecords } from './pv3-modes.js?v=57';
-import { estimateColorLead2 } from './color-lead.js?v=57';
+import { RECIPES } from './data.js?v=58';
+import { DEFAULT_RULES, firstSpeed, secondSpeed } from './core.js?v=58';
+import { CATALOG_OPTIONS } from './catalog-options.js?v=58';
+import { ALL_CARDS, SOURCE_ANNOTATIONS } from './reference-data.js?v=58';
+import { operatingRecords } from './pv3-modes.js?v=58';
+import { estimateColorLead2 } from './color-lead.js?v=58';
 
 const HANDWRITTEN = {
   'pvs-380': ['pvs-shvvp'], 'vvg-066': ['vvg'], 'vvg-p-066': ['vvgng-p'],

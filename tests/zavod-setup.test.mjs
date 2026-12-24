@@ -73,8 +73,9 @@ test('SIKORA uses the selected matrix while nominal outside diameters stay compa
   const values = metricValues(result, 'sikoraOuter');
   assert.equal(values[0].value, result.effective.sikoraOuter);
   const nominal = values.find(value => value.source === 'reference');
-  assert.equal(nominal.value, 3.37);
-  assert.match(nominal.label, /номінальний діаметр/);
+  assert.equal(result.row.outerNom, 3.37);
+  assert.equal(nominal.value, 3.55);
+  assert.equal(nominal.label, VALUE_LABELS.reference);
   const records = catalog(), id = result.option.id, base = baseFor(id, 2.5);
   records.calibrations = [{ id: 'custom-matrix', baseId: base.id, optionId: id, section: 2.5,
     origin: 'measurement', mode: result.mode, matrix: 4.1, updatedAt: '2026-10-02T16:00:00Z' }];
@@ -120,12 +121,12 @@ test('known practical settings remain primary while reference and forecast stay 
 test('forecast RPM is primary when it matches the selected speed and practical values are absent', () => {
   const result = setup('pvs-380', 'ПВС', 1);
   assert.deepEqual([result.practical.extruder1, result.practical.extruder2, result.practical.workingSpeed], [null, null, null]);
-  assert.deepEqual([result.forecast.extruder1, result.forecast.extruder2, result.forecast.workingSpeed], [56.2, 98.8, 500]);
+  assert.deepEqual([result.forecast.extruder1, result.forecast.extruder2, result.forecast.workingSpeed], [64.4, 98.8, 500]);
   assert.equal(result.forecast.rpmWorkingSpeed,450);
   assert.equal(result.sources.extruder1, 'forecast');
   assert.equal(result.sources.workingSpeed, 'reference');
   assert.deepEqual(result.stages, { first: 80, second: 260, working: 450, source: 'reference' });
-  assert.deepEqual(metricValues(result, 'extruder1').map(item => [item.source,item.value]), [['forecast',56.2], ['reference',117]]);
+  assert.deepEqual(metricValues(result, 'extruder1').map(item => [item.source,item.value]), [['forecast',64.4]]);
   assert.deepEqual(VALUE_LABELS, { practical: 'Практичні', reference: 'Довідкові', forecast: 'Прогнозовані', manual: 'Орієнтовно · за твоєю швидкістю', rule: 'За налаштуванням' });
 });
 
@@ -202,10 +203,10 @@ test('partial speed measurement scales only estimated RPM using actual operating
   const result = setup('pvs-380', 'ПВС', 1, records);
   assert.equal(result.practical.workingSpeed, 200);
   assert.equal(result.forecast.workingSpeed, 200);
-  assert.deepEqual([result.forecast.extruder1, result.forecast.extruder2], [25, 43.9]);
-  assert.deepEqual([result.effective.extruder1, result.effective.extruder2], [25, 43.9]);
-  assert.deepEqual([result.reference.extruder1, result.reference.extruder2], [117, 233]);
-  assert.deepEqual(metricValues(result, 'extruder1').map(item => [item.value,item.label]), [[25,'Прогнозовані'], [117,'Довідкові']]);
+  assert.deepEqual([result.forecast.extruder1, result.forecast.extruder2], [28.6, 43.9]);
+  assert.deepEqual([result.effective.extruder1, result.effective.extruder2], [28.6, 43.9]);
+  assert.deepEqual([result.reference.extruder1, result.reference.extruder2], [null, 120]);
+  assert.deepEqual(metricValues(result, 'extruder1').map(item => [item.value,item.label]), [[28.6,'Прогнозовані']]);
   assert.deepEqual(result.stages, { first: 40, second: 120, working: 200, source: 'practical' });
 });
 

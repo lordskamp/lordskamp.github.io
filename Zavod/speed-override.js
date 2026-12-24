@@ -1,5 +1,5 @@
-import { number, positive, firstSpeed, secondSpeed } from './core.js?v=57';
-import { speedRpm } from './rpm.js?v=57';
+import { number, positive, firstSpeed, secondSpeed } from './core.js?v=58';
+import { speedRpm } from './rpm.js?v=58';
 
 export const SPEED_STORAGE = 'zavod-working-speeds-v1';
 

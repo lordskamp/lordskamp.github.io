@@ -1,8 +1,8 @@
-import { CATALOG_OPTIONS } from './catalog-options.js?v=57';
-import { RECIPES } from './data.js?v=57';
-import { ALL_CARDS } from './reference-data.js?v=57';
-import { hasPv3Modes, pv3Recipe, modeFor } from './pv3-modes.js?v=57';
-import { positive } from './core.js?v=57';
+import { CATALOG_OPTIONS } from './catalog-options.js?v=58';
+import { RECIPES } from './data.js?v=58';
+import { ALL_CARDS } from './reference-data.js?v=58';
+import { hasPv3Modes, pv3Recipe, modeFor } from './pv3-modes.js?v=58';
+import { positive } from './core.js?v=58';
 
 export { CATALOG_OPTIONS };
 export const CATALOG_CABLES = CATALOG_OPTIONS;

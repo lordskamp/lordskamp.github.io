@@ -1,4 +1,4 @@
-import { number, parseBreakdowns, planSplices } from './core.js?v=57';
+import { number, parseBreakdowns, planSplices } from './core.js?v=58';
 
 export const isCoilingBrand = brand => ['ПВ1', 'ПВ3', 'H07V-K', 'H05V-K', 'H05V-U', 'H07V-U'].includes(brand);
 

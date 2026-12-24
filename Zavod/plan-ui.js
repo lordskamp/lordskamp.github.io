@@ -1,13 +1,13 @@
-import { openControl } from './technology-ui.js?v=57';
-import { calculateProduction, coilLength, isCoilingBrand } from './coiling.js?v=57';
-import { estimateColorLead2 } from './color-lead.js?v=57';
-import { applyMarkingSpeed } from './marking.js?v=57';
-import { VALUE_LABELS } from './setup-data.js?v=57';
-import { normalizeDyeSlots, planDyeSlots, EMPTY_DYE } from './dye-slots.js?v=57';
-import { COLORS, colorName, dyePlan, fmt, number, planDrum, splitterFor } from './core.js?v=57';
-import { MAX_DRUMS, parseJobLengths, scheduleJobs, recommendOrder, moveDrum, planSummary, drumStatus, setDrumStatus, productionSummary, journalNumbers, lastJournalNumber, nextDrumStatus } from './planner.js?v=57';
-import { CATALOG_CABLES, optionFor } from './catalog-base.js?v=57';
-import { shiftSettings, coreClass, conductorRequirements, estimateShift, requiredTools } from './plan-resources.js?v=57';
+import { openControl } from './technology-ui.js?v=58';
+import { calculateProduction, coilLength, isCoilingBrand } from './coiling.js?v=58';
+import { estimateColorLead2 } from './color-lead.js?v=58';
+import { applyMarkingSpeed } from './marking.js?v=58';
+import { VALUE_LABELS } from './setup-data.js?v=58';
+import { normalizeDyeSlots, planDyeSlots, EMPTY_DYE } from './dye-slots.js?v=58';
+import { COLORS, colorName, dyePlan, fmt, number, planDrum, splitterFor } from './core.js?v=58';
+import { MAX_DRUMS, parseJobLengths, scheduleJobs, recommendOrder, moveDrum, planSummary, drumStatus, setDrumStatus, productionSummary, journalNumbers, lastJournalNumber, nextDrumStatus } from './planner.js?v=58';
+import { CATALOG_CABLES, optionFor } from './catalog-base.js?v=58';
+import { shiftSettings, coreClass, conductorRequirements, estimateShift, requiredTools } from './plan-resources.js?v=58';
 
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
