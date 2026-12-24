@@ -1,13 +1,13 @@
-import { openControl } from './technology-ui.js?v=58';
-import { calculateProduction, coilLength, isCoilingBrand } from './coiling.js?v=58';
-import { estimateColorLead2 } from './color-lead.js?v=58';
-import { applyMarkingSpeed } from './marking.js?v=58';
-import { VALUE_LABELS } from './setup-data.js?v=58';
-import { normalizeDyeSlots, planDyeSlots, EMPTY_DYE } from './dye-slots.js?v=58';
-import { COLORS, colorName, dyePlan, fmt, number, planDrum, splitterFor } from './core.js?v=58';
-import { MAX_DRUMS, parseJobLengths, scheduleJobs, recommendOrder, moveDrum, planSummary, drumStatus, setDrumStatus, productionSummary, journalNumbers, lastJournalNumber, nextDrumStatus } from './planner.js?v=58';
-import { CATALOG_CABLES, optionFor } from './catalog-base.js?v=58';
-import { shiftSettings, coreClass, conductorRequirements, estimateShift, requiredTools } from './plan-resources.js?v=58';
+import { openControl } from './technology-ui.js?v=59';
+import { calculateProduction, coilLength, isCoilingBrand } from './coiling.js?v=59';
+import { estimateColorLead2 } from './color-lead.js?v=59';
+import { applyMarkingSpeed } from './marking.js?v=59';
+import { VALUE_LABELS } from './setup-data.js?v=59';
+import { normalizeDyeSlots, planDyeSlots, EMPTY_DYE } from './dye-slots.js?v=59';
+import { COLORS, colorName, dyePlan, fmt, number, planDrum, splitterFor } from './core.js?v=59';
+import { MAX_DRUMS, parseJobLengths, scheduleJobs, recommendOrder, moveDrum, planSummary, drumStatus, setDrumStatus, productionSummary, journalNumbers, lastJournalNumber, nextDrumStatus } from './planner.js?v=59';
+import { CATALOG_CABLES, optionFor, selectionFor } from './catalog-base.js?v=59';
+import { shiftSettings, coreClass, conductorRequirements, estimateShift, requiredTools } from './plan-resources.js?v=59';
 
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -79,8 +79,8 @@ export function restorePlanner(saved, state) {
   state.shiftSettings = shiftSettings(saved?.shiftSettings);
   state.coreStock = Object.fromEntries(Object.entries(saved?.coreStock ?? {}).filter(([key, entry]) => /^\d+(?:\.\d+)?:[1-6?]$/u.test(key) && entry && typeof entry === 'object')
     .slice(0, 200).map(([key, entry]) => [key, { ...(entry.fullLengthKm === undefined ? {} : { fullLengthKm: String(entry.fullLengthKm).slice(0, 20) }), piecesText: String(entry.piecesText ?? '').slice(0, 2000) }]));
-  const restoreJobs = rows => (Array.isArray(rows) ? rows : []).slice(0, MAX_DRUMS).filter(j => j && optionFor(j.cableId)).map(j => {
-    const cable = optionFor(j.cableId);
+  const restoreJobs = rows => (Array.isArray(rows) ? rows : []).slice(0, MAX_DRUMS).filter(j => j && selectionFor(j.cableId, j.section)).map(j => {
+    const cable = selectionFor(j.cableId, j.section);
     return newJob(cable.id, cable.sections.includes(Number(j.section)) ? Number(j.section) : cable.sections[0], {
       id: savedId(j.id),
       cores: j.cores ?? 3, colors: Array.isArray(j.colors) ? j.colors.filter(c => COLORS.some(row => row.id === c)) : [],
@@ -98,7 +98,7 @@ export function restorePlanner(saved, state) {
   const validDrums = rows => {
     let active = false;
     return (Array.isArray(rows) ? rows : []).filter(d => d && COLORS.some(c => c.id === d.color)).slice(0, MAX_DRUMS).map((d, i) => {
-    const cable = optionFor(d.cableId) ?? optionFor(state.cableId);
+    const cable = selectionFor(d.cableId, d.section) ?? optionFor(state.cableId);
     let status = drumStatus(d);
     if (status === 'active') { if (active) status = 'queued'; else active = true; }
     return { id: typeof d.id === 'string' && d.id.trim() && d.id.length <= 400 ? d.id : `drum-${i}`,

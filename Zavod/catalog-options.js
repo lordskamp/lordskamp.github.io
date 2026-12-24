@@ -1,5 +1,5 @@
-import { REFERENCE_CARDS } from './reference-data.js?v=58';
-import { supportsSingleColorMode } from './pv3-modes.js?v=58';
+import { REFERENCE_CARDS } from './reference-data.js?v=59';
+import { supportsSingleColorMode } from './pv3-modes.js?v=59';
 
 // Names are the brands in the printed tables. A missing practicalCableId means
 // that no handwritten operating recipe has been established for this brand.
@@ -12,6 +12,7 @@ const options = (cardId, brands, extra = {}) => {
   const rows = card.rows.filter(row => !extra.sections || extra.sections.includes(row.section));
   return brands.map(([brand, slug, practicalCableId = null]) => {
     const dotted = cardId === 'h05-partial' || cardId === 'ysly-shared' && brand === '(H)05VV-F';
+    const sharedRecord = cardId === 'ysly-shared' && brand === 'H05VV-F';
     const printedName = brand + (dotted ? '.' : '');
     const voltage = /^H05V-/.test(brand) ? '300/500 В' : /^H07V-/.test(brand) ? '450/750 В' : card.voltage ?? null;
     const aliases = [brand, printedName];
@@ -23,7 +24,7 @@ const options = (cardId, brands, extra = {}) => {
       brand, printedName, dotted, aliases: [...new Set(aliases)], voltage,
       standard: card.profile?.standard ?? null,
       classes: rows.map(row => row.conductorClass ?? card.conductorClass ?? null),
-      label: `${brand === 'Speaker cable' ? 'Акустичний кабель' : printedName}${cardId === 'ysly-1000' ? ' · 600/1000 В' : ''}${suffix ? ` · ${suffix}` : ''}`,
+      label: sharedRecord ? 'YSLY · DRAW_4/6 (с. 18)' : `${brand === 'Speaker cable' ? 'Акустичний кабель' : printedName}${cardId === 'ysly-1000' ? ' · 600/1000 В' : ''}${suffix ? ` · ${suffix}` : ''}`,
       specification: extra.suffix ?? voltage,
       cardId,
       sections: rows.map(row => row.section),

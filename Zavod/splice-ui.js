@@ -1,4 +1,4 @@
-import { fmt, planSplices } from './core.js?v=58';
+import { fmt, planSplices } from './core.js?v=59';
 
 const STORAGE_KEY = 'zavod-splice-plan-v1';
 const instances = new WeakMap();

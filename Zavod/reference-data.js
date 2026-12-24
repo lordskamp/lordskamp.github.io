@@ -1,4 +1,4 @@
-import { withTechnology } from './technology.js?v=58';
+import { withTechnology } from './technology.js?v=59';
 // Printed reference cards, including notes outside their tables. Null means absent/unreadable.
 // These are source data for comparison; they do not replace measured working recipes.
 const keys = ['section', 'wireNom', 'thicknessMin', 'thicknessNom', 'outerMin', 'outerNom', 'outerMax', 'dorn', 'matrix', 'maxSpeed', 'rpm1', 'rpm2', 'testKV'];

@@ -1,18 +1,18 @@
-import { openTechnology, download, comparison } from './technology-ui.js?v=58';
-import { initPhotoImport } from './photo-ui.js?v=58';
-import { CATALOG_CABLES as CABLES, CATALOG_BASES as RECIPES, optionFor, baseFor, recipeIdFor } from './catalog-base.js?v=58';
-import { COLORS, DEFAULT_RULES, number, fmt, colorName } from './core.js?v=58';
-import { createPlannerUI, restorePlanner } from './plan-ui.js?v=58';
-import { drumStatus } from './planner.js?v=58';
-import { initTelegram, haptic, openSource, setBackHandler } from './telegram.js?v=58';
-import { FIELDS, catalogArchive, cachedCatalog, loadCatalog, api } from './store.js?v=58';
-import { setupFor, tableSetups, metricValues, VALUE_LABELS } from './setup-data.js?v=58';
-import { SOURCE_ANNOTATIONS } from './reference-data.js?v=58';
-import { initSplicePlanner } from './splice-ui.js?v=58';
-import { inferMeasurementMode, measurementRecords, measurementSignature, refreshPendingMeasurements } from './measurement-input.js?v=58';
-import { SPEED_STORAGE, speedKey, speedLimit, speedSetup, retainWorkingSpeed } from './speed-override.js?v=58';
-import { applyMarkingSpeed } from './marking.js?v=58';
-import { modeFor } from './pv3-modes.js?v=58';
+import { openTechnology, download, comparison } from './technology-ui.js?v=59';
+import { initPhotoImport } from './photo-ui.js?v=59';
+import { CATALOG_CABLES as CABLES, CATALOG_BASES as RECIPES, optionFor, selectionFor, baseFor, recipeIdFor } from './catalog-base.js?v=59';
+import { COLORS, DEFAULT_RULES, number, fmt, colorName } from './core.js?v=59';
+import { createPlannerUI, restorePlanner } from './plan-ui.js?v=59';
+import { drumStatus } from './planner.js?v=59';
+import { initTelegram, haptic, openSource, setBackHandler } from './telegram.js?v=59';
+import { FIELDS, catalogArchive, cachedCatalog, loadCatalog, api } from './store.js?v=59';
+import { setupFor, tableSetups, metricValues, VALUE_LABELS } from './setup-data.js?v=59';
+import { SOURCE_ANNOTATIONS } from './reference-data.js?v=59';
+import { initSplicePlanner } from './splice-ui.js?v=59';
+import { inferMeasurementMode, measurementRecords, measurementSignature, refreshPendingMeasurements } from './measurement-input.js?v=59';
+import { SPEED_STORAGE, speedKey, speedLimit, speedSetup, retainWorkingSpeed } from './speed-override.js?v=59';
+import { applyMarkingSpeed } from './marking.js?v=59';
+import { modeFor } from './pv3-modes.js?v=59';
 
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -36,8 +36,8 @@ function restore() {
   const state = { version: 1, cableId: optionFor('vvgng-p').id, section: 1.5, color: 'blue', finalDiameter: '', modePreferences: {}, setupExtruderModes: {}, rules: { ...DEFAULT_RULES }, overrides: {}, currentTarget: '15000', drums: ['blue', 'brown', 'yellow-green'].map((color, i) => ({ id: `drum-${i}`, color, length: '15000', name: '', breakdowns: '' })) };
   const saved = read(STORAGE);
   if (saved?.version !== 1) { restorePlanner(null, state); return state; }
-  const cable = optionFor(saved.cableId);
-  if (cable) { state.cableId = cable.id; state.section = cable.sections.includes(saved.section) ? saved.section : cable.sections[0]; }
+  const cable = selectionFor(saved.cableId, saved.section);
+  if (cable) { state.cableId = cable.id; state.section = cable.sections.includes(Number(saved.section)) ? Number(saved.section) : cable.sections[0]; }
   if (COLORS.some(row => row.id === saved.color)) state.color = saved.color;
   state.finalDiameter = String(saved.finalDiameter ?? '').slice(0, 12);
   for (const [id, mode] of Object.entries(saved.setupExtruderModes ?? {})) if (CABLES.some(cable => cable.id === id) && ['single', 'dual'].includes(mode)) state.setupExtruderModes[id] = mode;
@@ -120,7 +120,7 @@ function renderSetup() {
     ${thread && info.effective.extruder1 == null ? '<p class="rpm-help">Вкажи діаметр із завдання</p>' : ''}</section>
     <section class="card setup-geometry">
       ${thread ? '' : `<div class="readings"><div class="pair"><div><span>SIKORA · жила, мм</span>${value('sikoraWire')}</div><div><span>SIKORA · ізоляція, мм</span>${value('sikoraOuter')}</div></div></div>`}
-      <div class="tool-row"><div><img src="./DORN.svg" alt=""><span>Дорн, мм</span><div class="tool-values">${value('dorn')}</div></div><div><img src="./MATRIX.svg" alt=""><span>Матриця, мм</span><div class="tool-values">${value('matrix')}</div></div></div>
+      <div class="tool-row"><div><img src="./DORN.svg" alt=""><span>Дорн, мм${info.card.profile ? " · PDF" : ""}</span><div class="tool-values">${value('dorn')}</div></div><div><img src="./MATRIX.svg" alt=""><span>Матриця, мм${info.card.profile ? " · PDF" : ""}</span><div class="tool-values">${value('matrix')}</div></div></div>
     </section>
     <section class="card speeds"><h2>Швидкість <small>м/хв</small></h2><div class="speed-stages"><div><span>Запуск</span><strong>${fmt(speeds.first)}</strong></div><div><span>Проміжна</span><strong>${fmt(speeds.second)}</strong></div><div><span>Робоча</span><button type="button" id="edit-working-speed" class="speed-edit" aria-label="Змінити робочу швидкість"><strong>${predicted('workingSpeed') ? '<span class="estimate-mark">≈</span>' : ''}${fmt(speeds.working)}</strong><span aria-hidden="true">✎</span></button></div></div>${info.sources.workingSpeed === 'forecast' ? '<small class="rpm-basis-warning speed-warning">Прогноз швидкості — перевір на лінії.</small>' : ''}</section>
     ${setupFromPlan && setupPlanMarking ? '<p class="notice">Маркування: увімкни принтер. Швидкість не більше 150 м/хв.</p>' : ''}

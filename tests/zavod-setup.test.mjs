@@ -21,7 +21,9 @@ test('public admin measurements are practical without a matching published recip
     const result = setupFor(fixture.optionId,6,records,color);
     assert.equal(result.mode,'dual');
     assert.deepEqual([result.effective.extruder1,result.effective.extruder2,result.effective.workingSpeed],[59,95,120]);
-    for (const key of ['extruder1','extruder2','workingSpeed','dorn','matrix','sikoraWire','sikoraOuter']) assert.equal(result.sources[key],'practical');
+    for (const key of ['extruder1','extruder2','workingSpeed','sikoraWire','sikoraOuter']) assert.equal(result.sources[key],'practical');
+    assert.equal(result.practical.matrix,4.65);
+    assert.equal(result.effective.matrix,4.7);
   }
   records.calibrations.push({...records.calibrations[2],id:'new-partial',extruder1:61,extruder2:null,maxSpeed:null,dorn:null,matrix:null,sikoraWire:null,sikoraOuter:null,updatedAt:'2026-10-02T13:00:00Z'});
   const result = setupFor(fixture.optionId,6,records,'black');
@@ -80,19 +82,23 @@ test('SIKORA uses the selected matrix while nominal outside diameters stay compa
   records.calibrations = [{ id: 'custom-matrix', baseId: base.id, optionId: id, section: 2.5,
     origin: 'measurement', mode: result.mode, matrix: 4.1, updatedAt: '2026-10-02T16:00:00Z' }];
   const changed = setupFor(id, 2.5, records, 'brown', {mode:result.mode});
-  assert.equal(changed.effective.matrix, 4.1);
-  assert(changed.effective.sikoraOuter > 4.1);
+  assert.equal(changed.practical.matrix, 4.1);
+  assert.equal(changed.effective.matrix, 3.4);
+  assert.equal(changed.effective.sikoraOuter, 3.55);
   records.calibrations[0].sikoraOuter = 4.21;
   assert.equal(setupFor(id, 2.5, records, 'brown', {mode:result.mode}).effective.sikoraOuter, 4.21, 'admin measurement remains authoritative');
 });
 
-test('catalogue main SIKORA values remain above numeric matrices without substituting nominal specifications', () => {
+test('flag measured SIKORA conflicts without replacing the PDF matrix or the observation', () => {
   const records = catalog();
   for (const cable of CATALOG_OPTIONS) for (const section of cable.sections) for (const color of ['blue','black']) {
     const result = setupFor(cable.id, section, records, color);
     const outer = result.effective.sikoraOuter, matrix = result.effective.matrix;
-    if (typeof outer === 'number' && typeof matrix === 'number') assert(outer > matrix,
-      `${cable.brand} ${section} ${color}: ${outer} <= ${matrix}`);
+    if (typeof outer === 'number' && typeof matrix === 'number' && outer <= matrix) {
+      assert.equal(result.sources.sikoraOuter, 'practical');
+      assert.equal(result.effective.matrix, result.reference.matrix);
+      assert.match(result.warnings.join(), /SIKORA не перевищує/);
+    }
     if (typeof outer === 'number' && result.practical.sikoraOuter == null) assert.equal(result.sources.sikoraOuter, 'forecast');
   }
 });

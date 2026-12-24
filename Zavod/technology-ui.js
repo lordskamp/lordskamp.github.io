@@ -1,8 +1,8 @@
-import { fmt, number, colorName } from './core.js?v=58';
-import { PIGMENTS } from './technology.js?v=58';
-import { findVariants } from './catalog-options.js?v=58';
-import { csv, catalogArchive } from './store.js?v=58';
-import { scaleColorLead } from './color-lead.js?v=58';
+import { fmt, number, colorName } from './core.js?v=59';
+import { PIGMENTS } from './technology.js?v=59';
+import { findVariants } from './catalog-options.js?v=59';
+import { csv, catalogArchive } from './store.js?v=59';
+import { scaleColorLead } from './color-lead.js?v=59';
 
 const journalKey = 'zavod-control-v1';
 const esc = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
@@ -70,7 +70,7 @@ export function comparison(info) {
   return `<p>${esc(option.label)} · ${info.noDye ? 'Нитка' : show(row.section) + ' мм² · клас ' + show(info.coreClass)}
     · ${info.mode === 'dual' ? '№1 + №2' : info.mode === 'single' ? '№1' : 'Режим не уточнено'}</p>
     ${(info.warnings ?? []).map(w => '<p class="tech-alert">' + esc(w) + '</p>').join('')}
-    ${table(['Поле','Практика','Прогноз','Карта'], keys.map(k => [fields[k],info.practical[k],info.forecast[k],info.reference[k]]))}
+    ${table(['Поле','Практика','Прогноз','Карта'], keys.map(k => [fields[k],info.practical[k],p && ['dorn','matrix'].includes(k) ? null : info.forecast[k],info.reference[k]]))}
     ${operating}<p>${extras}</p><p>— Немає даних або інший режим. Оберти в об/хв, розміри в мм. Прогноз №1 / №2 при V ${show(info.forecast.rpmSpeedBasis?.extruder1)} / ${show(info.forecast.rpmSpeedBasis?.extruder2)} м/хв.</p>
     ${provenance ? details('Джерела практичних значень', provenance) : ''}
     ${info.noDye ? '' : limits(info)}

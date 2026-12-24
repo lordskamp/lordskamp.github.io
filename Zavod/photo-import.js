@@ -1,5 +1,5 @@
-import { CATALOG_OPTIONS } from './catalog-options.js?v=58';
-import { parseJobLengths, validCoreColors } from './planner.js?v=58';
+import { CATALOG_OPTIONS } from './catalog-options.js?v=59';
+import { parseJobLengths, validCoreColors } from './planner.js?v=59';
 
 // The printed total is a cross-check, not another drum.
 export function photoLengthStatus(lengthsText, totalText) {

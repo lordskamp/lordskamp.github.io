@@ -1,5 +1,5 @@
-import { number, splitterFor } from './core.js?v=58';
-import { drumStatus } from './planner.js?v=58';
+import { number, splitterFor } from './core.js?v=59';
+import { drumStatus } from './planner.js?v=59';
 
 export const SHIFT_MINUTES = 12 * 60;
 // Starting assumptions, not measured averages. All allowances are editable.

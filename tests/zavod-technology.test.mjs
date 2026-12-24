@@ -44,13 +44,13 @@ test('aliases keep the original IDs, class and handwritten H05 variants separate
   assert(variants.some(o => o.standard === 'EN 50525-2-11'));
   assert(variants.some(o => o.id === 'h05-partial--h05vv-f'));
   const shared = dual('ysly-shared--h05vv-f', 1.5);
-  assert.deepEqual([shared.effective.dorn,shared.effective.matrix,shared.effective.extruder1,shared.effective.extruder2], [1.7,2.8,70,112]);
+  assert.deepEqual([shared.practical.dorn,shared.practical.matrix,shared.effective.extruder1,shared.effective.extruder2], [1.7,2.8,70,112]);
   assert.equal(dual(optionId, 1.5).practical.extruder1, null);
 });
 
 test('partial speed data retain compatible handwriting and block scaling at a mismatched basis', () => {
   const single = setupFor('pv3--pv3', .5, baseline(), 'blue');
-  assert.deepEqual([single.effective.dorn,single.effective.workingSpeed,single.rpmSpeedBasis.extruder1], [.95,350,350]);
+  assert.deepEqual([single.practical.dorn,single.effective.workingSpeed,single.rpmSpeedBasis.extruder1], [.95,350,350]);
   assert.equal(single.stored.fieldSources.dorn.origin, 'handwritten');
   assert.equal(single.stored.fieldSources.extruder1.origin, 'measurement');
   assert.equal(speedSetup(single,175).info.effective.extruder1, 29);
@@ -142,6 +142,12 @@ test('hold out all records for each size and mode, compare only forecast fields'
       const actual = records.find(r=>r[field]!=null)?.[field];
       if (actual == null) continue;
       const k = field==='maxSpeed' ? 'workingSpeed' : field;
+      assert.equal(current.practical[k], actual);
+      if (k === 'dorn' || k === 'matrix') {
+        assert.equal(current.effective[k], current.reference[k]);
+        verified++;
+        continue;
+      }
       assert.equal(current.effective[k], actual);
       assert.equal(current.sources[k], 'practical');
       verified++;

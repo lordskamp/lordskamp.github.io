@@ -1,13 +1,21 @@
-import { CATALOG_OPTIONS } from './catalog-options.js?v=58';
-import { RECIPES } from './data.js?v=58';
-import { ALL_CARDS } from './reference-data.js?v=58';
-import { hasPv3Modes, pv3Recipe, modeFor } from './pv3-modes.js?v=58';
-import { positive } from './core.js?v=58';
+import { CATALOG_OPTIONS } from './catalog-options.js?v=59';
+import { RECIPES } from './data.js?v=59';
+import { ALL_CARDS } from './reference-data.js?v=59';
+import { hasPv3Modes, pv3Recipe, modeFor } from './pv3-modes.js?v=59';
+import { positive } from './core.js?v=59';
 
 export { CATALOG_OPTIONS };
 export const CATALOG_CABLES = CATALOG_OPTIONS;
 const canonical = { vvg: 'ВВГ', 'vvgng-p': 'ВВГнг-П', pv1: 'ПВ1', pv3: 'ПВ3', ysly: 'YSLY', 'h05vv-f': 'H05VV-F', 'pvs-shvvp': 'ПВС' };
 export const optionFor = id => CATALOG_OPTIONS.find(option => option.id === id) ?? CATALOG_OPTIONS.find(option => option.practicalCableId === id && option.brand === canonical[id]) ?? CATALOG_OPTIONS.find(option => option.practicalCableId === id);
+// Legacy orders can contain a bare name. Never remap a specific card or measurement ID.
+export function selectionFor(id, section) {
+  if (typeof id === 'string' && id.toLowerCase() === 'h05vv-f') {
+    const en = optionFor('h05-en--h05vv-f');
+    return en.sections.includes(Number(section)) ? en : optionFor('ysly-shared--h05vv-f');
+  }
+  return optionFor(id);
+}
 export const referenceCard = option => ALL_CARDS.find(card => card.id === option?.cardId);
 
 export function baseFor(optionId, section) {

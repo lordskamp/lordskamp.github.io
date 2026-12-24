@@ -39,11 +39,11 @@ export function cardWarnings(info) {
   if (info.stored?.printerLimited) warnings.push('Швидкість цього заміру обмежив принтер.');
   if (row.speedAlternative) warnings.push('Дві швидкості карти (' + row.speedAlternative + '). Уточни режим перед роботою.');
   if (['dorn','matrix'].some(k => typeof info.practical[k] === 'number' && typeof row[k] === 'number' && info.practical[k] !== row[k])) {
-    warnings.push('Робочий інструмент відрізняється від карти. Показано практичне значення.');
+    warnings.push(card.profile ? 'Інструмент у замірі відрізняється. На екрані розміри з PDF, с. ' + card.profile.page + '. Звір перед запуском.' : 'Робочий інструмент відрізняється від карти. Показано практичне значення.');
   }
   if (row.wireNom != null && row.wireMax != null && row.wireNom > row.wireMax) warnings.push('Номінал жили в карті перевищує максимум.');
   if (coreClass && coreClass !== (row.conductorClass ?? card.conductorClass)) warnings.push('Клас завдання відрізняється від карти. Перевір відповідність режиму.');
-  if (option.cardId === 'ysly-shared' && option.brand === 'H05VV-F') warnings.push('Рукопис DRAW_6 зберігається окремо від EN. Звір крапку й товщину ізоляції із завданням.');
+  if (option.cardId === 'ysly-shared' && option.brand === 'H05VV-F') warnings.push(row.section === .5 ? 'На с. 22 немає H05VV-F 0,5 мм². Звір замовлення. Тут показано YSLY, с. 18.' : 'Це спільна карта YSLY, с. 18. Для H05VV-F без крапки вибери H05VV-F · EN, с. 22.');
   if (option.cardId === 'h05-partial') warnings.push('Окрема карта конструкції IMG_3860. Перевір позначення з крапкою.');
   if (info.rpmConflict) warnings.push(info.rpmConflict);
   if (info.stored?.uncertain?.length) warnings.push(...info.stored.uncertain);
@@ -51,6 +51,9 @@ export function cardWarnings(info) {
   const wire = effective.sikoraWire;
   if (typeof wire === 'number' && ((row.wireMin != null && wire < row.wireMin) || (row.wireMax != null && wire > row.wireMax))) {
     warnings.push('SIKORA жили поза межами карти. Звір фактичний Ø жили.');
+  }
+  if (typeof effective.matrix === 'number' && typeof effective.sikoraOuter === 'number' && effective.sikoraOuter <= effective.matrix) {
+    warnings.push('Зовнішня SIKORA не перевищує розмір матриці. Звір замір і карту перед запуском.');
   }
   const outer = effective.sikoraOuter, max = row.outerMax ?? (card.profile?.ceiling ? row.outerNom : null);
   if (typeof outer === 'number' && ((max != null && outer > max) || (row.outerMin != null && outer < row.outerMin))) {

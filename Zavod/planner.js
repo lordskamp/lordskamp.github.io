@@ -1,5 +1,5 @@
-import { COLORS, number, splitterFor } from './core.js?v=58';
-import { dyeRequirements, dyeMode, normalizeDyeSlots, EMPTY_DYE } from './dye-slots.js?v=58';
+import { COLORS, number, splitterFor } from './core.js?v=59';
+import { dyeRequirements, dyeMode, normalizeDyeSlots, EMPTY_DYE } from './dye-slots.js?v=59';
 
 export const MAX_DRUMS = 500;
 

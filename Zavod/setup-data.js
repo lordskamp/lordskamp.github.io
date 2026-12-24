@@ -1,11 +1,11 @@
-import { cardWarnings } from './technology.js?v=58';
-import { CATALOG_OPTIONS, optionFor, referenceCard, baseFor, practicalFor } from './catalog-base.js?v=58';
-import { RECIPES } from './data.js?v=58';
-import { SOURCE_ANNOTATIONS } from './reference-data.js?v=58';
-import { forecastFor } from './forecast.js?v=58';
-import { number, firstSpeed, secondSpeed } from './core.js?v=58';
-import { hasPv3Modes, modeFor, supportsSingleColorMode } from './pv3-modes.js?v=58';
-import { threadSetup, threadDiameters } from './thread-settings.js?v=58';
+import { cardWarnings } from './technology.js?v=59';
+import { CATALOG_OPTIONS, selectionFor, referenceCard, baseFor, practicalFor } from './catalog-base.js?v=59';
+import { RECIPES } from './data.js?v=59';
+import { SOURCE_ANNOTATIONS } from './reference-data.js?v=59';
+import { forecastFor } from './forecast.js?v=59';
+import { number, firstSpeed, secondSpeed } from './core.js?v=59';
+import { hasPv3Modes, modeFor, supportsSingleColorMode } from './pv3-modes.js?v=59';
+import { threadSetup, threadDiameters } from './thread-settings.js?v=59';
 
 export const VALUE_LABELS = { practical: 'Практичні', reference: 'Довідкові', forecast: 'Прогнозовані', manual: 'Орієнтовно · за твоєю швидкістю', rule: 'За налаштуванням' };
 const metric = row => ({
@@ -25,6 +25,11 @@ export function metricValues(info, key) {
   const source = info.sources[key] ?? 'reference';
   const mainLabel = source === 'reference' ? referenceLabel : source === 'rule' && key === 'matrix' ? 'Із завдання' : VALUE_LABELS[source];
   const main = { source, value: source === 'reference' ? reference : info.effective[key], label: mainLabel };
+  if (info.card?.profile && (key === 'matrix' || key === 'dorn')) {
+    const observed = info.practical[key];
+    return [{ ...main, label: 'Довідкові · PDF с. ' + info.card.profile.page, confirmed: observed != null && observed === reference },
+      ...(observed == null || observed === reference ? [] : [{ source: 'practical', value: observed, label: 'Запис для звірки', confirmed: false }])];
+  }
   const forecastLabel = VALUE_LABELS.forecast;
   return [main,
     ...(source === 'reference' || reference == null ? [] : [{ source: 'reference', value: reference, label: referenceLabel }]),
@@ -33,7 +38,7 @@ export function metricValues(info, key) {
 }
 
 export function setupFor(optionId, section, catalog, color = 'blue', options = {}) {
-  const option = optionFor(optionId), card = referenceCard(option), row = card.rows.find(row => row.section === Number(section));
+  const option = selectionFor(optionId, section), card = referenceCard(option), row = card.rows.find(row => row.section === Number(section));
   const base = baseFor(option.id, section);
   if (option.coreKind === 'thread') return threadSetup({ option, card, row, base, catalog, color, finalDiameter: options.finalDiameter,
     stored: practicalFor(option.id, section, catalog, 'single', color, { finalDiameter: options.finalDiameter }) });
@@ -80,7 +85,7 @@ export function setupFor(optionId, section, catalog, color = 'blue', options = {
   const forecastRecords = [...RECIPES, ...(catalog?.recipes ?? []), ...(catalog?.calibrations ?? [])];
   const coreClass = number(options.coreClass) ?? row.conductorClass ?? card.conductorClass ?? null;
   const forecastOptions = { coreClass, optionId: option.id, mode: mode === 'unknown' ? undefined : mode,
-    normalMode, color, workingSpeed: practical.workingSpeed ?? (learnedSpeedCurve ? null : reference.workingSpeed), matrix: number(practical.matrix ?? reference.matrix),
+    normalMode, color, workingSpeed: practical.workingSpeed ?? (learnedSpeedCurve ? null : reference.workingSpeed), matrix: number(card.profile ? reference.matrix : practical.matrix ?? reference.matrix),
     cableId: option.brand === '(H)05VV-F' && card.id === 'ysly-shared' ? 'ysly' : option.practicalCableId };
   let forecast = forecastFor(card, row, forecastRecords, forecastOptions);
   // An equally compatible measured donor curve is also a production speed
@@ -100,6 +105,12 @@ export function setupFor(optionId, section, catalog, color = 'blue', options = {
   const effective = {}, sources = {};
   const selectedSpeed = practical.workingSpeed ?? (calibratedOperatingCurve ? forecast.workingSpeed ?? reference.workingSpeed : reference.workingSpeed ?? forecast.workingSpeed);
   for (const key of Object.keys(reference)) {
+    // Only tools are governed by the PDF. Preserve the original observations separately.
+    if (card.profile && (key === 'dorn' || key === 'matrix')) {
+      effective[key] = reference[key] ?? null;
+      sources[key] = effective[key] == null ? null : 'reference';
+      continue;
+    }
     const predicted = key === 'workingSpeed' ? forecast.workingSpeed : forecast[key];
     // A catalogue's nominal outside diameter is a comparison dimension, not
     // the SIKORA setting above the selected matrix. Flat paired dimensions

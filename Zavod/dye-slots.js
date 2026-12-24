@@ -1,6 +1,6 @@
-import { COLORS } from './core.js?v=58';
-import { optionFor } from './catalog-base.js?v=58';
-import { modeFor } from './pv3-modes.js?v=58';
+import { COLORS } from './core.js?v=59';
+import { optionFor } from './catalog-base.js?v=59';
+import { modeFor } from './pv3-modes.js?v=59';
 
 export const EMPTY_DYE = 'empty';
 const validColors = new Set(COLORS.map(color => color.id));

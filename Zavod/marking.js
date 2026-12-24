@@ -1,5 +1,5 @@
-import { number } from './core.js?v=58';
-import { retainWorkingSpeed } from './speed-override.js?v=58';
+import { number } from './core.js?v=59';
+import { retainWorkingSpeed } from './speed-override.js?v=59';
 
 export const MARKING_MAX_SPEED = 150;
 export function applyMarkingSpeed(info, marked) {
