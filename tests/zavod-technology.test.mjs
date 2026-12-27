@@ -67,8 +67,8 @@ test('partial speed data retain compatible handwriting and block scaling at a mi
 test('a class override reaches the lead model and keeps a distinct local speed key', () => {
   const normal = dual(optionId,1.5);
   const changed = setupFor(optionId,1.5,baseline(),'black',{coreClass:1});
-  assert.equal(normal.forecast.colorLead2,1600);
-  assert.equal(changed.forecast.colorLead2,1900);
+  assert.equal(normal.forecast.colorLead2Model.value,1600);
+  assert.equal(changed.forecast.colorLead2Model.value,1900);
   assert.notEqual(speedKey(normal),speedKey(changed));
   assert.match(changed.warnings.join(), /Клас/);
   assert.equal(dual('pv3--pv3', 2.5).coreClass, 4);

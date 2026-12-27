@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { baseline, cachedCatalog, loadCatalog, withOfflineCalibrations, csv } from '../Zavod/store.js';
 import { PUBLIC_CALIBRATIONS, CALIBRATION_SNAPSHOT } from '../Zavod/calibration-snapshot.js';
@@ -33,7 +34,7 @@ test('a fresh offline installation carries the current public numeric calibratio
   const catalog = cachedCatalog();
   assert.equal(catalog.source, 'snapshot');
   assert.equal(catalog.calibrations.length, 16);
-  assert.equal(CALIBRATION_SNAPSHOT.retrievedOn, '2026-12-23');
+  assert.equal(CALIBRATION_SNAPSHOT.retrievedOn, '2026-12-28');
   assert.equal(CALIBRATION_SNAPSHOT.source, 'https://zavod-data.lordskamp.workers.dev/catalog');
   const interior = setupFor(h07, 4, catalog, 'black');
   const actual = setupFor(h07, 6, catalog, 'black');
@@ -46,6 +47,18 @@ test('a fresh offline installation carries the current public numeric calibratio
   for (const row of PUBLIC_CALIBRATIONS) for (const key of Object.keys(row)) assert(allowed.has(key), key);
   catalog.calibrations[0].extruder1 = 999;
   assert.equal(baseline().calibrations[0].extruder1, 37.5, 'callers cannot mutate bundled training data');
+});
+
+test('static export, calculator and planner share the full local catalogue without a server request', t => {
+  let requests = 0;
+  const stale = { ...baseline(), source: 'server', calibrations: [], lastSyncedAt:'2026-12-20T02:00:00Z' };
+  globals(t, { localStorage: storage(stale), fetch: () => { requests++; throw new Error('offline'); } });
+  const local = cachedCatalog();
+  assert.deepEqual(JSON.parse(readFileSync(new URL('../Zavod/catalog.json',import.meta.url),'utf8')),local);
+  assert.equal(local.calibrations.length,16);
+  assert.equal(new Set(local.calibrations.map(r=>r.measurementId)).size,16);
+  assert.equal(setupFor(h07,6,local,'black').practical.extruder1,59);
+  assert.equal(requests,0);
 });
 
 test('all sixteen numerical snapshots preserve the latest non-empty values per mode across seven marketing options', t => {

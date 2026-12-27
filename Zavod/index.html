@@ -4,8 +4,8 @@
   <meta name="description" content="Налаштування проводу та робоча таблиця ділянки обпресування."><title>Обпресування</title>
   <link rel="icon" href="./DORN.svg" type="image/svg+xml"><link rel="stylesheet" href="./style.css?v=59">
   <link rel="stylesheet" href="./plan.css?v=59">
-  <link rel="stylesheet" href="./interface.css?v=60">
-  <script src="https://telegram.org/js/telegram-web-app.js?63" async></script><script type="module" src="./app.js?v=60"></script>
+  <link rel="stylesheet" href="./interface.css?v=61">
+  <script src="https://telegram.org/js/telegram-web-app.js?63" async></script><script type="module" src="./app.js?v=62"></script>
 </head><body>
   <main>
     <section id="view-setup" class="work-view">
@@ -13,12 +13,15 @@
       <div class="workspace-heading"><h1>Налаштування лінії</h1><nav aria-label="Розділи"><button type="button" data-view="table">Таблиця</button><button type="button" data-view="admin">Адмін</button></nav></div>
       <div class="pickers"><label>Провід<select id="cable"></select></label><label>Переріз, мм²<select id="section"></select></label><label id="thread-diameter-picker" hidden>Фінальний діаметр, мм<input id="thread-final-diameter" inputmode="decimal" maxlength="12" autocomplete="off" placeholder="Із завдання"></label><label class="color-picker" hidden>Колір<select id="color"></select></label></div>
       <div id="values" aria-live="polite"></div>
-      <section class="card" id="first-change" aria-label="Зміна кольору на екструдері №1" hidden>
-        <label>Довжина, м<input id="color-length" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="Метри"></label>
+      <section class="card" id="first-change" aria-label="Зміна кольору">
+        <div class="change-inputs">
+          <label>Пластик<select id="material"></select></label>
+          <label id="length-label">Довжина, м<input id="color-length" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="Метри"></label>
+        </div>
         <div id="color-point" aria-live="polite"></div>
       </section>
       <div class="actions"><button class="primary" id="open-plan" type="button">План барабанів</button></div>
-      <div class="setup-footer"><button class="secondary" type="button" id="tech-open" aria-haspopup="dialog">Карта</button><details id="source-details" class="source-details"><summary>Деталі та джерела</summary><div id="source-content"></div></details><p id="connection" class="quiet" role="status">Оновлюю таблицю…</p></div>
+      <div class="setup-footer"><button class="secondary" type="button" id="tech-open" aria-haspopup="dialog">Карта</button><details id="source-details" class="source-details"><summary>Деталі та джерела</summary><div id="source-content"></div></details><p id="connection" class="quiet" role="status">Заміри на сайті</p></div>
     </section>
     <section id="view-plan" hidden>
       <div class="page-heading"><div><button class="back" type="button" data-view="setup">← Назад</button><h1>План барабанів</h1></div><button class="secondary" id="add-drum" type="button">＋ Барабан</button></div>
@@ -51,7 +54,7 @@
       </details>
     </section>
     <section id="view-table" hidden>
-      <div class="page-heading"><div><button class="back" type="button" data-view="setup">← Назад</button><h1>Таблиця налаштувань</h1></div><button class="secondary" id="refresh-table" type="button">Оновити</button></div>
+      <div class="page-heading"><div><button class="back" type="button" data-view="setup">← Назад</button><h1>Таблиця налаштувань</h1></div><button class="secondary" id="refresh-table" type="button">Оновити з Worker</button></div>
       <div class="table-toolbar"><label>Провід<select id="table-filter"></select></label><span id="table-count" class="quiet"></span></div>
       <p id="table-status" class="quiet" role="status"></p><div class="table-scroll"><table><caption class="sr-only">Рекомендовані налаштування обпресування з джерелом кожного значення</caption><thead><tr><th>Провід</th><th id="table-section-heading">мм²</th><th>№1<br>об/хв</th><th>№2<br>об/хв</th><th id="table-core-heading">SIKORA<br>жила, мм</th><th id="table-outer-heading">SIKORA<br>з ізоляцією, мм</th><th>Дорн<br>мм</th><th>Матриця<br>мм</th><th>1 · Запуск<br>м/хв</th><th>2 · Проміжна<br>м/хв</th><th>Робоча<br>м/хв</th><th>Джерела</th></tr></thead><tbody id="table-body"></tbody></table></div>
       <p class="quiet">Спочатку показуємо практичний замір, за його відсутності — довідкове значення або прогноз. Джерело підписане під кожною цифрою. «—» означає, що значення ще немає. Натисни «Фото», щоб побачити пояснення.</p>
@@ -65,6 +68,7 @@
         <form id="measurement-form" class="card">
           <div class="form-grid"><label>Провід<select id="measure-cable"></select></label><label>Переріз, мм²<select id="measure-section"></select></label><label id="measure-thread-diameter-picker" hidden>Фінальний діаметр, мм<input id="measure-final-diameter" inputmode="decimal" maxlength="12" autocomplete="off" placeholder="Із завдання"></label></div>
           <div class="measurement-rpm-heading"><h2>Оберти шнека <small>об/хв</small></h2><p class="quiet" id="measurement-rpm-help">0 — вимкнено · / — два екструдери</p></div>
+          <label>Пластик заміру<select id="measure-material"></select></label>
           <div class="form-grid" id="measurement-fields"></div>
           <label class="tech-check"><input type="checkbox" id="printer-limited"> Швидкість обмежив принтер</label>
           <details id="measurement-note" class="measurement-note"><summary>Примітка</summary><label class="sr-only" for="measure-note">Примітка до заміру</label><textarea id="measure-note" rows="2" maxlength="2000" placeholder="За потреби"></textarea></details>
@@ -76,15 +80,18 @@
   </main>
   <dialog id="tech-dialog" aria-label="Карта і контроль"></dialog>
   <dialog id="color-run-dialog" aria-labelledby="color-run-title">
-    <div class="dialog-head"><h2 id="color-run-title">Зміна кольору №1</h2><button class="close" type="button" data-close="color-run-dialog" aria-label="Закрити">×</button></div>
+    <div class="dialog-head"><h2 id="color-run-title">Зміна кольору</h2><button class="close" type="button" data-close="color-run-dialog" aria-label="Закрити">×</button></div>
+    <b id="color-run-material"></b><p class="quiet" id="color-run-note"></p>
     <form id="color-run-form">
+      <h3>Пробний розрахунок</h3>
       <div class="form-grid">
-        <label>Швидкість, м/хв<input id="color-run-speed" inputmode="decimal" autocomplete="off" maxlength="12" required></label>
-        <label>№1, об/хв<input id="color-run-rpm" inputmode="decimal" autocomplete="off" maxlength="12" required></label>
+        <label>Швидкість, м/хв<input id="color-run-speed" inputmode="decimal" autocomplete="off" maxlength="12"></label>
+        <label>№1, об/хв<input id="color-rpm-1" inputmode="decimal" autocomplete="off" maxlength="12"></label>
+        <label>№2, об/хв<input id="color-rpm-2" inputmode="decimal" autocomplete="off" maxlength="12"></label>
       </div>
       <output id="color-run-preview" class="speed-preview" aria-live="polite"></output>
-      <p class="quiet" id="color-run-note"></p>
-      <div class="actions"><button type="submit" class="primary" id="color-run-apply">Застосувати</button><button type="button" class="secondary" id="color-run-reset">Повернути авто</button></div>
+      <p class="quiet">Проба не змінює план. ≈ означає прогноз із низькою впевненістю. На байпасі виміряно час до першої появи кольору.</p>
+      <div class="actions"><button type="submit" class="primary">Готово</button></div>
     </form>
   </dialog>
   <dialog id="record-dialog"><div class="dialog-head"><h2>Запис</h2><button class="close" type="button" data-close="record-dialog" aria-label="Закрити">×</button></div><div id="record-content"></div></dialog>

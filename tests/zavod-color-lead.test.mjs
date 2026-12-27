@@ -2,31 +2,28 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { COLOR_LEAD2_ANCHORS, estimateColorLead1, estimateColorLead2, firstColorLead, scaleColorLead } from '../Zavod/color-lead.js';
 import { firstColorPoint } from '../Zavod/core.js';
-import { changeButton, validColorRun } from '../Zavod/color-change-ui.js';
+import { changeButton } from '../Zavod/color-change-ui.js';
 
 test('E1 uses the successful 700 m trial from the stop, independently of the bypass time', () => {
   const lead = estimateColorLead1({ speed: 320, rpm: 67 });
   assert.equal(lead.value, 700);
   assert.equal(lead.method, 'first-line-trial');
-  assert.equal(lead.confidence, 'low');
+  assert.equal(lead.source, 'practical');
   assert.deepEqual(firstColorPoint('8650', 150, lead.value), { stopAt: 8500, at: 7800 });
   assert.deepEqual(firstColorPoint(8650, 200, lead.value), { stopAt: 8450, at: 7750 });
-  assert.equal(estimateColorLead1({ speed: 160, rpm: '33,5' }).value, 700);
-  assert.equal(estimateColorLead1({ speed: 160, rpm: 67 }).value, 350);
-  assert.equal(estimateColorLead1({ speed: 320, rpm: 134 }).value, 350);
+  assert.equal(estimateColorLead1({ speed: 160, rpm: '33,5' }).value, 697);
+  assert.equal(estimateColorLead1({ speed: 160, rpm: 67 }).value, 348);
+  assert.equal(estimateColorLead1({ speed: 320, rpm: 134 }).value, 348);
   const markup = changeButton(firstColorLead({ effective: { workingSpeed: 320, extruder1: 67 } }), '8650', 150);
-  assert.match(markup, /Колір №1, м<strong>≈7\s?800.*\s*.*Зупинка, м<strong>8\s?500/);
-  assert.match(markup, /700 м · 320 м\/хв · 67 об\/хв/);
+  assert.match(markup, /Колір №1, м<strong>7\s?800.*\s*.*Зупинка, м<strong>8\s?500/);
+  assert.match(markup, /За 700 м до стопу.*Практичний замір/);
 });
 
 test('missing or unpaired inputs, short drums, and a measured zero remain distinct', () => {
   for (const invalid of [null, undefined, '', ' ', 'x', 0, -2, Infinity]) {
     assert.equal(estimateColorLead1({ speed: invalid, rpm: 67 }).value, null);
     assert.equal(estimateColorLead1({ speed: 320, rpm: invalid }).value, null);
-    assert.equal(validColorRun({ speed: 320, rpm: invalid }), null);
   }
-  assert.equal(validColorRun({ speed: 320, rpm: 67 }, true), null);
-  assert.deepEqual(validColorRun({ speed: 150, rpm: '65,5' }, true), { speed: 150, rpm: 65.5 });
   const info = { effective: { workingSpeed: 320, extruder1: 67 }, rpmSpeedBasis: { extruder1: 200 } };
   assert.equal(firstColorLead(info).value, null);
   assert.equal(firstColorLead({ ...info, noDye: true }, { speed: 320, rpm: 67 }).value, null);

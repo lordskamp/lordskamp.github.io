@@ -30,9 +30,9 @@ test('E1 lead follows the displayed speed/RPM pair, including the printer limit 
   const info = base({ effective: { workingSpeed: 320, extruder1: 67, extruder2: 100, colorLead1: 300 },
     rpmSpeedBasis: { extruder1: 320, extruder2: 320 } });
   const half = speedSetup(info, 160).info;
-  assert.deepEqual([half.effective.extruder1, half.effective.colorLead1], [33.5, 700]);
+  assert.deepEqual([half.effective.extruder1, half.effective.colorLead1], [33.5, 697]);
   const marked = applyMarkingSpeed(info, true);
-  assert.deepEqual([marked.effective.workingSpeed, marked.effective.extruder1, marked.effective.colorLead1], [150, 31.4, 700]);
+  assert.deepEqual([marked.effective.workingSpeed, marked.effective.extruder1, marked.effective.colorLead1], [150, 31.4, 697]);
   const missing = retainWorkingSpeed({ ...info, rpmConflict: 'unknown speed' }, 160);
   assert.equal(missing.effective.colorLead1, null);
   const measured = applyMarkingSpeed({ ...info, practical: { ...info.practical, colorLead1: 450 } }, true);

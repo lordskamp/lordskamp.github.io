@@ -1,4 +1,5 @@
-import { number } from './core.js?v=59';
+import { materialOf } from './materials.js?v=61';
+import { number } from './core.js?v=61';
 
 const NUMERIC_FIELDS = ['extruder1', 'extruder2', 'sikoraWire', 'sikoraOuter', 'dorn', 'matrix', 'maxSpeed', 'colorLead1', 'colorLead2'];
 const LABELS = { extruder1: 'Оберти №1', extruder2: 'Оберти №2', sikoraWire: 'Діаметр жили', sikoraOuter: 'Діаметр з ізоляцією', dorn: 'Дорн', matrix: 'Матриця', maxSpeed: 'Робоча швидкість', colorLead1: 'Зміна кольору №1', colorLead2: 'Зміна кольору №2' };
@@ -63,12 +64,19 @@ export function measurementRecords(raw) {
   const paired = ['extruder1', 'extruder2'].filter(key => parsed[key].kind === 'pair');
   if (paired.length > 1) fail('Вкажи пару №1/№2 лише в одному полі обертів.');
   const values = { ...raw };
+  if (raw.material && !materialOf(raw.material)) fail('Невідомий тип пластику.');
+  if (!raw.material) delete values.material;
   for (const key of NUMERIC_FIELDS.filter(key => !key.startsWith('extruder'))) {
     const text = String(raw[key] ?? '').trim(), value = number(raw[key]), lead = key.startsWith('colorLead');
     if (text && (value === null || value < 0 || (!lead && value === 0) || value > 100000)) fail(`${LABELS[key]}: введи ${lead ? 'невід’ємне' : 'додатне'} число або залиш поле порожнім.`);
     if (lead && value !== null && !Number.isInteger(value)) fail(`${LABELS[key]}: введи цілі метри.`);
     if (['sikoraWire', 'sikoraOuter', 'dorn', 'matrix'].includes(key) && value > 1000) fail(`${LABELS[key]}: перевір діаметр у міліметрах.`);
     values[key] = value;
+  }
+  for (const i of [1, 2]) {
+    const key = 'leadBasis' + i;
+    if (values['colorLead' + i] == null || values[key] == null) delete values[key];
+    else if (!['stop', 'end'].includes(values[key])) fail('Перевір точку відліку зміни кольору.');
   }
   if (raw.printerLimited && (values.maxSpeed == null || values.maxSpeed > 150)) fail('Для заміру з принтером вкажи швидкість до 150 м/хв.');
   if (isThread(raw)) {
@@ -81,7 +89,7 @@ export function measurementRecords(raw) {
     return [{ ...values, finalDiameter: diameter, mode: 'single', extruder1: parsed.extruder1.value, extruder2: null, colorLead1: null, colorLead2: null }];
   }
   delete values.finalDiameter;
-  const rpmOnly = mode => ({ baseId: raw.baseId, optionId: raw.optionId, section: raw.section, color: raw.color, note: '', mode, ...Object.fromEntries(NUMERIC_FIELDS.map(key => [key, null])) });
+  const rpmOnly = mode => ({ ...(values.material && { material: values.material }), baseId: raw.baseId, optionId: raw.optionId, section: raw.section, color: raw.color, note: '', mode, ...Object.fromEntries(NUMERIC_FIELDS.map(key => [key, null])) });
   let records;
   if (paired.length) {
     const key = paired[0], [extruder1, extruder2] = parsed[key].values;
@@ -97,6 +105,7 @@ export function measurementRecords(raw) {
     if (!['single', 'dual'].includes(mode)) fail('Вкажи оберти шнека. Для вимкненого екструдера №2 введи 0.');
     records = [{ ...values, mode, extruder1: parsed.extruder1.value, extruder2: mode === 'single' ? null : parsed.extruder2.value, ...(mode === 'single' ? { colorLead2: null } : {}) }];
   }
+  if (records[0].mode === 'single') delete records[0].leadBasis2;
   // The primary record is inferred from RPM, so old draft modes never change save order.
   return records;
 }

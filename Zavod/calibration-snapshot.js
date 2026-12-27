@@ -1,9 +1,11 @@
-// Public numeric admin measurements bundled for a fresh offline installation.
+// Primary calibration data for the static calculator and planner.
+// All active public rows verified against /catalog, retaining independent measurements.
 // Private notes, operator identity and Telegram data are deliberately excluded.
 export const CALIBRATION_SNAPSHOT = Object.freeze({
   source: 'https://zavod-data.lordskamp.workers.dev/catalog',
-  retrievedOn: '2026-12-23',
-  version: '2026-12-23-public-v3',
+  retrievedOn: '2026-12-28',
+  serverUpdatedAt: '2026-10-26T23:00:14.476Z',
+  version: '2026-12-28-public-v4',
 });
 export const PUBLIC_CALIBRATIONS = [
   {

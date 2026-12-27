@@ -1,8 +1,9 @@
+import { compatibleMaterial, materialOf } from './materials.js?v=61';
 import { CATALOG_OPTIONS } from './catalog-options.js?v=59';
 import { RECIPES } from './data.js?v=59';
 import { ALL_CARDS } from './reference-data.js?v=59';
 import { hasPv3Modes, pv3Recipe, modeFor } from './pv3-modes.js?v=59';
-import { positive } from './core.js?v=59';
+import { positive } from './core.js?v=61';
 
 export { CATALOG_OPTIONS };
 export const CATALOG_CABLES = CATALOG_OPTIONS;
@@ -61,15 +62,17 @@ export function practicalFor(optionId, section, catalog, mode, color = 'blue', o
     && (option.coreKind !== 'thread' || finalDiameter !== null && positive(row.finalDiameter) === finalDiameter));
   const rows = applied.filter(row => (row.baseId || row.id) === base.id && (!row.optionId || row.optionId === option.id));
   const byLatest = (a, b) => Number(Boolean(b.optionId)) - Number(Boolean(a.optionId)) || String(b.updatedAt ?? b.createdAt ?? '').localeCompare(String(a.updatedAt ?? a.createdAt ?? '')) || Number(b.revision ?? 0) - Number(a.revision ?? 0);
-  const latestMode = applied.filter(row => row.origin === 'measurement' && !row.deletedAt && ['single', 'dual'].includes(row.mode)
+  const latestMode = applied.filter(row => compatibleMaterial(row, options.material) && row.origin === 'measurement' && !row.deletedAt && ['single', 'dual'].includes(row.mode)
     && (row.optionId === option.id || !row.optionId && (row.cableId === option.id || row.cableId === option.practicalCableId)))
     .sort((a, b) => Number(b.section === Number(section)) - Number(a.section === Number(section)) || byLatest(a, b))[0];
-  const normalMode = option.mode !== 'unknown' ? option.mode : applied.some(row => row.origin === 'measurement' && !row.deletedAt && row.mode === 'single'
+  const normalMode = option.mode !== 'unknown' ? option.mode : applied.some(row => compatibleMaterial(row, options.material) && row.origin === 'measurement' && !row.deletedAt && row.mode === 'single'
     && (row.optionId === option.id || !row.optionId && (row.cableId === option.id || row.cableId === option.practicalCableId))) ? 'single' : latestMode?.mode ?? base.mode;
   const desiredMode = option.coreKind === 'thread' ? 'single' : mode ?? modeFor(option, color, normalMode);
-  const candidates = rows.filter(row => row.origin === 'measurement' && (!['single', 'dual'].includes(desiredMode) || row.mode === desiredMode));
+  const candidates = rows.filter(row => compatibleMaterial(row, options.material) && row.origin === 'measurement' && (!['single', 'dual'].includes(desiredMode) || row.mode === desiredMode));
   const geometryRows = rows.filter(row => row.origin === 'measurement' && (row.mode === desiredMode || row.mode === 'unknown')).sort(byLatest);
-  const latest = candidates.sort(byLatest)[0] ?? geometryRows[0];
+  const material = materialOf(options.material);
+  const latest = candidates.sort((a,b) => Number(materialOf(b.material) === material) - Number(materialOf(a.material) === material) || byLatest(a,b))[0]
+    ?? geometryRows.find(r => compatibleMaterial(r, material));
   let original = rows.find(row => row.origin !== 'measurement' && row.color === 'all') ?? { ...base, baseId: base.id, color: 'all', origin: 'handwritten', revision: 0,
     ...(option.coreKind === 'thread' && finalDiameter !== null ? { finalDiameter } : {}) };
   const selectedMode = desiredMode ?? modeFor(option, color, original.mode === 'unknown' ? option.mode : original.mode);
@@ -79,6 +82,13 @@ export function practicalFor(optionId, section, catalog, mode, color = 'blue', o
   }
   if (latest) {
     const merged = { ...latest, uncertain: [...new Set([...(original.uncertain ?? []), ...(latest.uncertain ?? [])])], mode: ['single', 'dual'].includes(desiredMode) ? desiredMode : latest.mode, color: 'all', fieldSources: {} };
+    // A different run may have been applied more recently. Retain the exact
+    // operating pairs for speed changes and look up each screw independently.
+    merged.leadRecords = candidates.filter(r => r.mode === merged.mode && materialOf(r.material) === material &&
+      (r.colorLead1 != null || r.colorLead2 != null)).map(r => ({
+      speed: r.maxSpeed, extruder1: r.extruder1, extruder2: r.extruder2,
+      colorLead1: r.colorLead1, colorLead2: r.colorLead2, leadBasis1: r.leadBasis1, leadBasis2: r.leadBasis2,
+    }));
     const measuredSpeed = candidates.find(r => r.mode === merged.mode && positive(r.maxSpeed));
     if (measuredSpeed) merged.printerLimited = measuredSpeed.printerLimited === true;
     for (const key of ['extruder1', 'extruder2', 'maxSpeed', 'dorn', 'matrix', 'sikoraWire', 'sikoraOuter', 'colorLead1', 'colorLead2']) {
@@ -90,12 +100,20 @@ export function practicalFor(optionId, section, catalog, mode, color = 'blue', o
       // Never pair a handwritten RPM with a different measured line speed.
       const compatible = !key.startsWith('extruder') || !measuredSpeed || measuredSpeed.maxSpeed === original.maxSpeed;
       merged[key] = source?.[key] ?? (compatible ? handwritten ?? null : null);
+      if (key.startsWith('colorLead')) {
+        const basisKey = 'leadBasis' + key.at(-1);
+        if (source?.[basisKey]) merged[basisKey] = source[basisKey];
+        else delete merged[basisKey];
+      }
       if (source) {
         const matched = key.startsWith('extruder') && source[key] === original[key] && original.mode === merged.mode;
         merged.fieldSources[key] = { origin: 'measurement', measurementId: source.measurementId ?? source.id,
+          ...(key.startsWith('colorLead') ? { material: materialOf(source.material), basis: source['leadBasis' + key.at(-1)],
+            rpm: positive(source['extruder' + key.at(-1)]), mode: source.mode } : {}),
           source: source.source, updatedAt: source.updatedAt, speed: positive(source.maxSpeed) ?? (matched ? positive(original.maxSpeed) : null) };
       } else if (merged[key] != null) {
-        merged.fieldSources[key] = { origin: 'handwritten', source: original.source, speed: positive(original.maxSpeed) };
+        merged.fieldSources[key] = { origin: 'handwritten', source: original.source, speed: positive(original.maxSpeed),
+          ...(key.startsWith('colorLead') ? { rpm: positive(original['extruder' + key.at(-1)]), material: null } : {}) };
       }
     }
     return merged;

@@ -48,6 +48,27 @@ const measurement = (overrides = {}) => ({ id: randomUUID(), baseId: 'vvgng-p-1-
 const authenticated = (body, method = 'POST') => ({ body, method, initData: signed() });
 const measurementRecipeId = row => recipeIdFor(row.baseId, row.color, row.optionId, row.mode, row.finalDiameter);
 
+test('material and per-screw lead origins survive Worker storage and public calibration export', async t => {
+  const { call, db } = fixture(); t.after(() => db.close());
+  const raw = measurement({material:'Docento',colorLead1:0,leadBasis1:'stop',colorLead2:1500,leadBasis2:'end'});
+  const old = measurement({colorLead2:1400});
+  for (const row of [old,raw]) {
+    const saved = await call('/admin/measurements', authenticated(row));
+    assert.equal(saved.status,200);
+    assert.equal(saved.data.measurement.material,row.material);
+  }
+  const catalog = (await call('/catalog')).data;
+  assert.equal(catalog.materialMeasurements,true);
+  const current = catalog.calibrations.find(r => r.id === raw.id);
+  const legacy = catalog.calibrations.find(r => r.id === old.id);
+  assert.deepEqual([current.material,current.colorLead1,current.leadBasis1,current.leadBasis2],['Docento',0,'stop','end']);
+  assert.equal(legacy.material,undefined);
+  assert.equal(legacy.leadBasis2,undefined);
+  for (const changes of [{material:'other'}, {colorLead1:30,leadBasis1:'bath'}]) {
+    assert.equal((await call('/admin/measurements', authenticated(measurement(changes)))).status,400);
+  }
+});
+
 test('Telegram: authentic signature only; no forged, expired, future, duplicate, or bot data', async () => {
   assert.deepEqual(await verifyTelegram(signed(), TOKEN, now), owner);
   for (const data of [signed().replace('Lordskamp', 'intruder'), signed(owner, now - 43201), signed(owner, now + 61), signed() + '&auth_date=' + now, signed({ ...owner, is_bot: true }), signed({ id: -1, username: 'Lordskamp' }), '']) assert.equal(await verifyTelegram(data, TOKEN, now), null);

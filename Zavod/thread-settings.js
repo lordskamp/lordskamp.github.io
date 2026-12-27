@@ -1,4 +1,5 @@
-import { positive, firstSpeed, secondSpeed } from './core.js?v=59';
+import { compatibleMaterial } from './materials.js?v=61';
+import { positive, firstSpeed, secondSpeed } from './core.js?v=61';
 
 export const THREAD_DORN = .95;
 export const THREAD_MATRIX_OFFSET = .2;
@@ -92,7 +93,8 @@ function estimateLoad(anchors, diameter) {
 }
 
 export function threadSettings(finalDiameter, catalog = {}, options = {}) {
-  const diameter = threadDiameter(finalDiameter), records = threadRecords(catalog, options.operatorAnchors ?? THREAD_OPERATOR_ANCHORS), anchors = pairedAnchors(records);
+  const diameter = threadDiameter(finalDiameter), records = threadRecords(catalog, options.operatorAnchors ?? THREAD_OPERATOR_ANCHORS).filter(r => compatibleMaterial(r, options.material))
+    .sort((a,b) => Number(Boolean(b.material)) - Number(Boolean(a.material))), anchors = pairedAnchors(records);
   const exactRecords = diameter === null ? [] : records.filter(record => threadDiameter(record.finalDiameter) === diameter);
   const rpmRecord = exactRecords.find(record => positive(record.extruder1) !== null);
   const speedRecord = exactRecords.find(record => positive(record.maxSpeed) !== null);
@@ -123,8 +125,8 @@ export function threadSettings(finalDiameter, catalog = {}, options = {}) {
   };
 }
 
-export function threadSetup({ option, card, row, base, stored, catalog, color, finalDiameter }) {
-  const settings = threadSettings(finalDiameter, catalog);
+export function threadSetup({ option, card, row, base, stored, catalog, color, finalDiameter, material }) {
+  const settings = threadSettings(finalDiameter, catalog, { material });
   const effective = Object.fromEntries(keys.map(key => [key, settings[key]]));
   const practical = emptyValues(), reference = emptyValues(), forecast = emptyValues();
   for (const key of keys) {

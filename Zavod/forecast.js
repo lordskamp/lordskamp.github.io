@@ -1,9 +1,11 @@
 import { RECIPES } from './data.js?v=59';
-import { DEFAULT_RULES, firstSpeed, secondSpeed } from './core.js?v=60';
+import { firstSpeed, secondSpeed } from './core.js?v=61';
 import { CATALOG_OPTIONS } from './catalog-options.js?v=59';
 import { ALL_CARDS, SOURCE_ANNOTATIONS } from './reference-data.js?v=59';
 import { operatingRecords } from './pv3-modes.js?v=59';
-import { estimateColorLead1, estimateColorLead2 } from './color-lead.js?v=60';
+import { estimateColorLead1, estimateColorLead2 } from './color-lead.js?v=62';
+
+import { compatibleMaterial, materialOf } from './materials.js?v=61';
 
 const HANDWRITTEN = {
   'pvs-380': ['pvs-shvvp'], 'vvg-066': ['vvg'], 'vvg-p-066': ['vvgng-p'],
@@ -36,6 +38,9 @@ const area = (wire, outer) => positive(wire) && positive(outer) && outer > wire 
 const timestamp = record => String(record.createdAt ?? record.updatedAt ?? '');
 
 function newer(a, b) {
+  // Incompatible materials have already been excluded. A matching compound
+  // takes precedence over an untagged calibration of the same section.
+  if (a.origin === 'measurement' && b.origin === 'measurement' && Boolean(a.material) !== Boolean(b.material)) return Boolean(a.material);
   return Number(a.origin === 'measurement') > Number(b.origin === 'measurement')
     || a.origin === b.origin && (timestamp(a) > timestamp(b)
       || timestamp(a) === timestamp(b) && Number(a.revision ?? 0) > Number(b.revision ?? 0));
@@ -523,7 +528,7 @@ export function forecastFor(card, row, practicalRecords = RECIPES, options = {})
   const option = optionById(options.optionId) ?? defaultOption(card), optionId = option?.id;
   const legacy = options.cableId ?? option?.practicalCableId;
   const records = operatingRecords([...(options.baselineRecords ?? RECIPES), ...speakerRecords(), ...practicalRecords])
-    .filter(record => !record.deletedAt && !record.withdrawnAt && !record.retired);
+    .filter(record => compatibleMaterial(record, options.material) && !record.deletedAt && !record.withdrawnAt && !record.retired);
   const exact = record => record.optionId ? record.optionId === optionId : record.cableId === optionId
     || !option && sameCard(record, card)
     || card.id === 'speaker' && option?.brand === 'Speaker cable' && record.cableId === 'speaker';
@@ -608,15 +613,6 @@ export function forecastFor(card, row, practicalRecords = RECIPES, options = {})
     setEstimate(key, rpmEstimate(key, anchorsFor(key), matchingRecords, related, row, targetArea, result.workingSpeed,
       result.extruder1, positive(result.rpmSpeedBasis.extruder1), result.fieldMethods.extruder1 === 'measured-value'));
   }
-  if (mode !== 'single') {
-    const key = 'colorLead2', anchors = anchorsFor(key), direct = interpolate(anchors, row.section, key), anchor = nearest(anchors, row.section);
-    const operator = estimateColorLead2({ conductorClass: card.conductorClass, section: row.section, mode, coreKind: card.coreKind,
-      practicalLead: direct?.method === 'measured-value' ? direct.value : null });
-    result.colorLead2Model = operator;
-    setEstimate(key, operator.value !== null ? { ...operator, used: direct?.method === 'measured-value' ? direct.used : [] }
-      : direct ?? (anchor ? { value: valueFor(anchor, key), used: [anchor], method: 'measured-lead', confidence: 'low' }
-        : { value: DEFAULT_RULES.lead2, used: [], method: 'default-lead', confidence: 'low' }));
-  }
   result.modelWorkingSpeed = result.workingSpeed;
   if (positive(options.workingSpeed) && positive(result.workingSpeed)) {
     // RPM without a known matching measured speed must not be rescaled, whether
@@ -633,9 +629,18 @@ export function forecastFor(card, row, practicalRecords = RECIPES, options = {})
       }
     }
   }
-  const firstLead = anchorsFor('colorLead1').find(record => record.section === row.section);
-  setEstimate('colorLead1', { ...estimateColorLead1({ speed: result.rpmSpeedBasis.extruder1, rpm: result.extruder1,
-    practicalLead: firstLead?.colorLead1 }), used: firstLead ? [firstLead] : [] });
+  for (const i of mode === 'single' ? [1] : [1, 2]) {
+    const key = 'colorLead' + i, screw = 'extruder' + i;
+    const speed = result.rpmSpeedBasis[screw], rpm = result[screw];
+    const direct = fieldAnchors(matchingOwn.filter(record => materialOf(record.material) === materialOf(options.material)
+      && (!positive(record.maxSpeed) || record.maxSpeed === speed) && (!positive(record[screw]) || record[screw] === rpm)), key)
+      .find(record => record.section === row.section);
+    const args = { speed, rpm, material: options.material, practicalLead: direct?.[key], basis: direct?.['leadBasis' + i],
+      conductorClass: card.conductorClass, section: row.section, mode, coreKind: card.coreKind };
+    const lead = i === 1 ? estimateColorLead1(args) : estimateColorLead2(args);
+    if (i === 2) result.colorLead2Model = estimateColorLead2({ conductorClass: card.conductorClass, section: row.section, mode });
+    setEstimate(key, { ...lead, used: direct ? [direct] : [] });
+  }
   const bases = Object.values(result.rpmSpeedBasis);
   result.rpmWorkingSpeed = bases.length && bases.every(basis => positive(basis) && basis === bases[0]) ? bases[0] : null;
   result.anchors = [...allUsed.values()].sort((a, b) => a.section - b.section).map(record => ({ section: record.section, source: record.source,

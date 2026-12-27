@@ -1,8 +1,9 @@
-import { fmt, number, colorName } from './core.js?v=60';
+import { fmt, number, colorName } from './core.js?v=61';
 import { PIGMENTS } from './technology.js?v=59';
 import { findVariants } from './catalog-options.js?v=59';
-import { csv, catalogArchive } from './store.js?v=59';
-import { scaleColorLead } from './color-lead.js?v=60';
+import { csv, catalogArchive } from './store.js?v=62';
+import { DOCENTO_LIMIT, materialOptions } from './materials.js?v=61';
+import { leadBasis, scaleColorLead } from './color-lead.js?v=62';
 
 const journalKey = 'zavod-control-v1';
 const esc = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
@@ -32,6 +33,10 @@ function historyRows() {
   if (!Array.isArray(records)) throw new Error('Невідомий формат журналу');
   return records;
 }
+export function localTransitions() {
+  try { return historyRows().filter(r => r?.scrap === 0 && (r.lead1 != null || r.lead2 != null)); }
+  catch { return []; }
+}
 function limits(info) {
   const { row: r, card: c } = info;
   return `<p>Ø жили · мін. ${show(r.wireMin)} / ном. ${show(r.wireNom)} / макс. ${show(r.wireMax)} мм<br>
@@ -52,6 +57,20 @@ export function comparison(info) {
   const keys = Object.keys(fields).filter(key => !info.noDye || ['extruder1','workingSpeed','dorn','matrix'].includes(key));
   const operating = info.manualSpeed || info.speedWarning ? '<p>Після обмеження або ручного вибору · ' + show(info.effective.workingSpeed)
     + ' м/хв · №1 ' + show(info.effective.extruder1) + ' / №2 ' + show(info.effective.extruder2) + '</p>' : '';
+  const comparisonRows = keys.map(k => {
+    if (k.startsWith('colorLead')) {
+      const lead = info.colorLeads?.[Number(k.at(-1)) - 1];
+      const observed = info.practical[k];
+      const basis = leadBasis(Number(k.at(-1)), stored.fieldSources?.[k]?.basis ?? stored['leadBasis' + k.at(-1)]);
+      const measured = lead?.source === 'practical';
+      const actual = measured ? lead.value : observed;
+      const origin = measured ? lead.basis : basis;
+      return [fields[k], actual == null ? null : fmt(actual) + (origin === 'end' ? ' до кінця' : ' до зупинки'),
+        lead?.source === 'forecast' ? fmt(lead.value) + ' до зупинки' : null, null];
+    }
+    const adjusted = info.manualSpeed && ['extruder1','extruder2','workingSpeed'].includes(k);
+    return [fields[k], info.practical[k], p && ['dorn','matrix'].includes(k) ? null : adjusted ? info.effective[k] : info.forecast[k], info.reference[k]];
+  });
   const provenance = keys.filter(k => info.practical[k] != null).map(k => {
     const meta = stored.fieldSources?.[k === 'workingSpeed' ? 'maxSpeed' : k];
     const annotation = info.annotations?.find(a => a[4] === info.practical[k] || k.startsWith('extruder') && a[3].startsWith('Шнек'));
@@ -67,11 +86,11 @@ export function comparison(info) {
   ].filter(Boolean).join('<br>');
   const zones = p?.e1 ? details('Температури PDF · °C', table(['Зона', '№1', '№2'], p.e1.map((v,i) => [i + 1, v, p.e2[i]]))
     + '<p>Допуск ± °C · №1 ' + show(p.tolerance?.[0]) + ' / №2 ' + show(p.tolerance?.[1]) + '</p>') : '';
-  return `<p>${esc(option.label)} · ${info.noDye ? 'Нитка' : show(row.section) + ' мм² · клас ' + show(info.coreClass)}
+  return `<p>${esc(option.label)} · ${info.noDye ? 'Нитка' : show(row.section) + ' мм² · клас ' + show(info.coreClass)} · ${show(info.material ?? 'Пластик не вказано')}
     · ${info.mode === 'dual' ? '№1 + №2' : info.mode === 'single' ? '№1' : 'Режим не уточнено'}</p>
     ${(info.warnings ?? []).map(w => '<p class="tech-alert">' + esc(w) + '</p>').join('')}
-    ${table(['Поле','Практика','Прогноз','Карта'], keys.map(k => [fields[k],info.practical[k],p && ['dorn','matrix'].includes(k) ? null : info.forecast[k],info.reference[k]]))}
-    ${operating}<p>${extras}</p><p>— Немає даних або інший режим. Оберти в об/хв, розміри в мм. Прогноз №1 / №2 при V ${show(info.forecast.rpmSpeedBasis?.extruder1)} / ${show(info.forecast.rpmSpeedBasis?.extruder2)} м/хв.</p>
+    ${table(['Поле','Практика','Прогноз','Карта'], comparisonRows)}
+    ${operating}<p>${extras}</p><p>— Немає даних або інший режим. Оберти в об/хв, розміри в мм. Прогноз №1 / №2 при V ${show((info.manualSpeed ? info.rpmSpeedBasis : info.forecast.rpmSpeedBasis)?.extruder1)} / ${show((info.manualSpeed ? info.rpmSpeedBasis : info.forecast.rpmSpeedBasis)?.extruder2)} м/хв.</p>
     ${provenance ? details('Джерела практичних значень', provenance) : ''}
     ${info.noDye ? '' : limits(info)}
     <p>${[p && 'PDF с. ' + (p.pages ?? p.page), option.standard, option.voltage, p?.material, card.source].filter(Boolean).map(esc).join(' · ')}</p>
@@ -105,6 +124,7 @@ export function openTechnology(info, catalog, select) {
 export function inspectControl(info, values) {
   const { card, row } = info;
   const errors = [];
+  if (values.material === 'Docento' && number(values.rpm1) > DOCENTO_LIMIT) errors.push('Docento · №1 вище 60 об/хв');
   const check = (key, title, low, high) => {
     const value = number(values[key]);
     if (value == null) return;
@@ -133,18 +153,18 @@ export function compareLead(records, current, screw) {
     speed: current.speed, rpm: current[rpm], sameMaterial: true, sameExtruder: true }).value;
 }
 
-export function openControl(drum, info, journal, next) {
+export function openControl(drum, info, journal, next, onSave) {
   const dual = info.mode === 'dual', metal = !info.noDye;
   const numeric = { speed: 'V, м/хв', rpm1: '№1, об/хв', ...(dual ? { rpm2: '№2, об/хв' } : {}),
     cooled: 'Ø охол., мм', ...(metal ? { wire: 'Ø жили, мм', minimum: 'Мін. товщ., мм', mean: 'Сер. товщ., мм',
       sikoraWire: 'SIKORA 1, мм', sikoraOuter: 'SIKORA 2, мм', lead1: 'За, м · №1', ...(dual ? { lead2: 'За, м · №2' } : {}) } : {}), scrap: 'Брак, м' };
-  const action = i => `<label>Дія №${i}<select name="action${i}"><option value="">—</option><option value="zero">Подача 0%</option><option value="switch">Зміна барвника</option>${i === 2 ? '<option value="off">Екструдер вимкнено</option>' : ''}</select></label>`;
+  const action = i => `<label>Дія №${i}<select name="action${i}"><option value="">—</option><option value="zero">Подача 0%</option><option value="switch">Зміна барвника</option><option value="off">Повністю вимкнено</option></select></label>`;
   const dialog = panel('Контроль · №' + ((journal ?? drum.name) || '—'), `<p>${esc(info.option.label)} · ${show(drum.length)} м</p>
     ${metal ? limits(info) : ''}${details('Звірити карту', comparison(info))}
     <form class="control-form"><p>Перед пуском і після зміни позиції відміть перевірене.</p>
     <div class="tech-grid">${checks.filter((_,i) => metal || [0,2,4,7,8].includes(i)).map(c => '<label><input type="checkbox" name="check" value="' + c + '">' + c + '</label>').join('')}</div>
     <p>Фактичні значення · невідоме залиш порожнім</p>
-    <div class="tech-grid"><label>Матеріал<input name="material"></label><label>Виробник / партія<input name="lot"></label>
+    <div class="tech-grid"><label>Пластик<select name="material">${materialOptions(drum.material ?? info.material)}</select></label><label>Виробник / партія<input name="lot"></label>
     ${metal ? `<label>З кольору<input name="from" value="${esc(colorName(drum.color))}"></label><label>На колір<input name="to" value="${next && next.cableId !== 'thread-bundle' ? esc(colorName(next.color)) : ''}"></label>
     ${action(1)}${dual ? action(2) : ''}<label>Відлік<select name="basis"><option value="">—</option><option value="stop">До зупинки</option><option value="end">До кінця</option></select></label>` : ''}
     ${Object.entries(numeric).map(([key,label]) => `<label>${label}<input inputmode="decimal" name="${key}"></label>`).join('')}</div>
@@ -158,7 +178,11 @@ export function openControl(drum, info, journal, next) {
       const entries = historyRows().filter(r => r.drumId === drum.id && r.optionId === info.option.id && r.section === drum.section);
       history.innerHTML = entries.reverse().map(r => details(new Date(r.time).toLocaleString('uk-UA') + ' · №' + (r.journal ?? '—'),
         '<p>' + esc(r.checked.join(', ')) + '</p>' + table(['Вимір', 'Факт'], Object.entries(numeric).map(([key,label]) => [label, r[key]]))
-        + '<p>' + esc([r.material,r.lot,r.from,r.to,r.note,...r.warnings].filter(Boolean).join(' · ')) + '</p>')).join('');
+        + '<p>' + esc([r.material,r.lot,r.from,r.to,
+          ...[1,2].map(i => {
+            const action = { zero: 'подача 0%', off: 'повністю вимкнено', switch: 'зміна барвника' }[r['action' + i]];
+            return action && '№' + i + ' ' + action;
+          }), { stop: 'до зупинки', end: 'до кінця' }[r.basis], r.note,...r.warnings].filter(Boolean).join(' · ')) + '</p>')).join('');
     } catch { status.textContent = 'Не вдалося прочитати локальний журнал.'; }
   }
   renderHistory();
@@ -185,6 +209,7 @@ export function openControl(drum, info, journal, next) {
       status.textContent = ['Запис збережено', ...record.warnings, ...record.leadEstimate.flatMap((v,i) =>
         v == null ? [] : ['За попереднім переходом без браку №' + (i + 1) + ' ≈ ' + fmt(v) + ' м'])].join(' · ');
       renderHistory();
-    } catch { status.textContent = 'Запис не збережено. Перевір доступ до пам’яті пристрою.'; }
+    } catch { status.textContent = 'Запис не збережено. Перевір доступ до пам’яті пристрою.'; return; }
+    onSave?.();
   };
 }

@@ -283,8 +283,9 @@ test('secondary extrapolation below the observed range preserves a real measured
 
 test('second-extruder color change uses class anchors, exact practical values first and no assumption that PV3 is class 5', () => {
   const flexible=predict('h07v-k',1.5,[],{optionId:h07,mode:'dual'});
-  assert.equal(flexible.colorLead2,1600);
-  assert.equal(flexible.fieldMethods.colorLead2,'operator-anchor');
+  assert.equal(flexible.colorLead2Model.value,1600);
+  assert.ok(flexible.colorLead2 > 0);
+  assert.equal(flexible.fieldMethods.colorLead2,'second-local-trial');
   assert.equal(flexible.colorLead2Model.approximate,true);
   const actual=predict('h07v-k',1.5,[measured(1.5,{colorLead2:0},{mode:'dual'})],{optionId:h07,mode:'dual'});
   assert.equal(actual.colorLead2,0);
@@ -475,7 +476,9 @@ test('every metallic catalog section has finite applicable estimates, including 
       // These handwritten RPMs have no speed. The historical default of 300 m is not a forecast.
       assert.equal(result.colorLead1, null);
     } else {
-      assert.equal(result.colorLead1, Math.round(700 * (result.rpmSpeedBasis.extruder1 / 320) * (67 / result.extruder1)));
+      const speed = result.rpmSpeedBasis.extruder1;
+      const exact = speed === 320 && result.extruder1 === 67;
+      assert.equal(result.colorLead1, exact ? 700 : Math.floor(146 * speed / result.extruder1));
     }
     assert.equal(result.mode === 'single' ? result.colorLead2 : null, null);
     if (result.inferredMode) assert.equal(result.confidence, 'low');

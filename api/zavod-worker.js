@@ -1,4 +1,5 @@
 import { CATALOG_CABLES as CABLES, CATALOG_BASES as RECIPES, optionFor, baseFor, recipeIdFor } from '../Zavod/catalog-base.js';
+import { materialOf } from '../Zavod/materials.js';
 import { COLORS } from '../Zavod/core.js';
 import { modeFor } from '../Zavod/pv3-modes.js';
 
@@ -124,6 +125,16 @@ export function validateMeasurement(input, { historical = false } = {}) {
     result.printerLimited = true;
   }
   if (result.mode === 'single') { result.extruder2 = null; result.colorLead2 = null; }
+  if (![null, undefined, ''].includes(input.material)) {
+    if (!materialOf(input.material)) fail(400, 'Невідомий тип пластику.');
+    result.material = input.material;
+  }
+  for (const i of [1, 2]) {
+    const key = 'leadBasis' + i;
+    if (result['colorLead' + i] == null || input[key] == null) continue;
+    if (!['end', 'stop'].includes(input[key])) fail(400, 'Перевір точку відліку зміни кольору.');
+    result[key] = input[key];
+  }
   if (!result.note && !NUMERIC.some(key => result[key] !== null)) fail(400, 'Додайте хоча б одне значення або примітку.');
   return result;
 }
@@ -375,7 +386,7 @@ export async function handleRequest(request, env) {
     ]);
     const calibrations = measured.map(row => {
       const measurement = JSON.parse(row.data);
-      const identity = Object.fromEntries(['id', 'baseId', 'cableId', 'section', 'optionId', 'color', 'mode', 'finalDiameter', 'printerLimited'].filter(key => measurement[key] !== undefined).map(key => [key, measurement[key]]));
+      const identity = Object.fromEntries(['id', 'baseId', 'cableId', 'section', 'optionId', 'color', 'mode', 'finalDiameter', 'printerLimited', 'material', 'leadBasis1', 'leadBasis2'].filter(key => measurement[key] !== undefined).map(key => [key, measurement[key]]));
       return { ...identity, ...Object.fromEntries(NUMERIC.map(key => [key, measurement[key] ?? null])), measurementId: measurement.id, origin: 'measurement', createdAt: row.created_at, updatedAt: row.created_at };
     });
     const measuredAt = new Map(calibrations.map(row => [row.measurementId, row.createdAt]));
@@ -387,7 +398,7 @@ export async function handleRequest(request, env) {
       return { ...publicRecipe, notes: [], createdAt: measuredAt.get(row.measurementId), updatedAt: measuredAt.get(row.measurementId), appliedAt: row.updatedAt };
     });
     const updatedAt = [...results.map(row => row.updated_at), ...measured.map(row => row.created_at)].reduce((last, timestamp) => timestamp > last ? timestamp : last, '');
-    return { cables: CABLES, recipes, calibrations, recipeRevisions: Object.fromEntries(results.map(row => [row.id, row.revision])), updatedAt, source: 'server' };
+    return { materialMeasurements: true, cables: CABLES, recipes, calibrations, recipeRevisions: Object.fromEntries(results.map(row => [row.id, row.revision])), updatedAt, source: 'server' };
   }
   if (request.method === 'POST' && path === '/telegram/webhook') {
     const secret = await webhookSecret(env);

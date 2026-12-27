@@ -1,14 +1,15 @@
+import { leadBasis } from './color-lead.js?v=62';
 import { CABLES, RECIPES } from './data.js?v=59';
 import { ALL_CARDS, SOURCE_ANNOTATIONS } from './reference-data.js?v=59';
-import { CATALOG_OPTIONS, optionFor, baseFor } from './catalog-base.js?v=59';
-import { colorName } from './core.js?v=59';
+import { CATALOG_OPTIONS, optionFor, baseFor } from './catalog-base.js?v=61';
+import { colorName } from './core.js?v=61';
 import { API_URL } from './config.js?v=59';
-import { PUBLIC_CALIBRATIONS, CALIBRATION_SNAPSHOT } from './calibration-snapshot.js?v=59';
+import { PUBLIC_CALIBRATIONS, CALIBRATION_SNAPSHOT } from './calibration-snapshot.js?v=62';
 const CACHE = 'zavod-shared-table-v1';
-export const FIELDS = [['extruder1', 'Оберти №1, об/хв'], ['extruder2', 'Оберти №2, об/хв'], ['sikoraWire', 'SIKORA: діаметр жили, мм'], ['sikoraOuter', 'SIKORA: з ізоляцією, мм'], ['dorn', 'Дорн, мм'], ['matrix', 'Матриця, мм'], ['maxSpeed', 'Робоча швидкість, м/хв'], ['colorLead1', 'Зміна кольору №1 до зупинки, м'], ['colorLead2', 'Зміна кольору №2 за, м']];
+export const FIELDS = [['extruder1', 'Оберти №1, об/хв'], ['extruder2', 'Оберти №2, об/хв'], ['sikoraWire', 'SIKORA: діаметр жили, мм'], ['sikoraOuter', 'SIKORA: з ізоляцією, мм'], ['dorn', 'Дорн, мм'], ['matrix', 'Матриця, мм'], ['maxSpeed', 'Робоча швидкість, м/хв'], ['colorLead1', 'Зміна кольору №1, м'], ['colorLead2', 'Зміна кольору №2, м']];
 export function baseline() {
   return { cables: CABLES, recipes: RECIPES.map(row => ({ ...row, baseId: row.id, color: 'all', origin: 'handwritten', revision: 1, updatedAt: '2026-09-29T00:00:00.000Z' })),
-    calibrations: PUBLIC_CALIBRATIONS.map(row => ({ ...row })), calibrationSnapshot: CALIBRATION_SNAPSHOT, source: 'snapshot' };
+    calibrations: PUBLIC_CALIBRATIONS.map(row => ({ ...row })), calibrationSnapshot: CALIBRATION_SNAPSHOT, updatedAt: CALIBRATION_SNAPSHOT.serverUpdatedAt, source: 'snapshot' };
 }
 // Once a full server catalogue has been received, its omissions/retractions are
 // authoritative, including offline use of that cache. Never add bundled rows
@@ -17,7 +18,7 @@ export function withOfflineCalibrations(catalog) {
   if (catalog.calibrationAuthority === 'server' || catalog.source === 'server' || typeof catalog.lastSyncedAt === 'string') return catalog;
   const retained = (catalog.calibrations ?? []).filter(row => !row.bundledCalibration || row.deletedAt || row.withdrawnAt || row.retired);
   const existing = [...(catalog.recipes ?? []), ...retained];
-  const identity = row => `${row.optionId ?? row.cableId}|${row.section}|${row.mode}`;
+  const identity = row => `${row.optionId ?? row.cableId}|${row.section}|${row.mode}|${row.material ?? ''}`;
   const present = new Set(existing.filter(row => row.origin === 'measurement' || row.deletedAt || row.withdrawnAt || row.retired).map(identity));
   return { ...catalog, calibrations: [...retained, ...PUBLIC_CALIBRATIONS.filter(row => !present.has(identity(row))).map(row => ({ ...row }))],
     calibrationSnapshot: CALIBRATION_SNAPSHOT };
@@ -25,6 +26,10 @@ export function withOfflineCalibrations(catalog) {
 export function cachedCatalog() {
   try {
     const cached = JSON.parse(localStorage.getItem(CACHE));
+    // Old automatic downloads cannot hide a subsequently verified site snapshot.
+    // Keep explicit newer updates, including an intentionally withdrawn measurement.
+    if (cached?.lastSyncedAt && cached.siteVersion !== CALIBRATION_SNAPSHOT.version
+      && (!cached.updatedAt || cached.updatedAt <= CALIBRATION_SNAPSHOT.serverUpdatedAt)) return baseline();
     if (Array.isArray(cached?.recipes) && cached.recipes.length && Array.isArray(cached?.cables)) return { ...withOfflineCalibrations(cached), source: 'cache' };
   } catch { /* Original data is always available. */ }
   return baseline();
@@ -32,7 +37,7 @@ export function cachedCatalog() {
 export async function loadCatalog() {
   const result = await api('/catalog');
   if (!Array.isArray(result.recipes) || !result.recipes.length) throw new Error('Таблиця ще не заповнена.');
-  const authoritative = { ...result, calibrationAuthority: 'server', lastSyncedAt: new Date().toISOString() };
+  const authoritative = { ...result, calibrationAuthority: 'server', siteVersion: CALIBRATION_SNAPSHOT.version, lastSyncedAt: new Date().toISOString() };
   try { localStorage.setItem(CACHE, JSON.stringify(authoritative)); } catch { /* Online use still works. */ }
   return authoritative;
 }
@@ -67,12 +72,13 @@ export function csv(catalog) {
     if (typeof value === 'string' && /^[\s]*[=+@-]/.test(text)) text = "'" + text;
     return '"' + text.replaceAll('"', '""') + '"';
   };
-  const headers = ['Марка', 'Переріз, мм²', 'Колір', 'Режим', ...FIELDS.map(([, label]) => label), 'Джерело', 'Примітки', 'Дата', 'Версія', 'Тип', 'ID заміру', 'ID варіанта', 'База', 'Ліміт принтера', 'Статус'];
+  const headers = ['Марка', 'Переріз, мм²', 'Колір', 'Режим', ...FIELDS.map(([, label]) => label), 'Джерело', 'Примітки', 'Дата', 'Версія', 'Тип', 'ID заміру', 'ID варіанта', 'База', 'Ліміт принтера', 'Статус', 'Пластик', 'Відлік №1', 'Відлік №2'];
   const present = new Set(catalog.recipes.map(row => row.measurementId ?? row.id));
   const rows = [...catalog.recipes, ...(catalog.calibrations ?? []).filter(row => !present.has(row.measurementId ?? row.id))].map(row => {
     const cable = optionFor(row.optionId ?? row.cableId) ?? catalog.cables.find(cable => cable.id === row.cableId);
     return [cable?.label ?? CABLES.find(cable => cable.id === row.cableId)?.label, cable?.coreKind === 'thread' ? 'Нитка' : row.section, row.color === 'all' ? 'Усі кольори' : colorName(row.color), { single: 'Тільки №1', dual: '№1 і №2', unknown: 'Не уточнено' }[row.mode], ...FIELDS.map(([key]) => row[key]), row.source, [...(row.notes || []), ...(row.uncertain || [])].join(' | '), row.updatedAt, row.revision, row.origin,
-      row.measurementId, row.optionId, row.baseId, row.printerLimited ? 150 : null, row.deletedAt || row.withdrawnAt || row.retired ? 'відкликано' : 'активний'];
+      row.measurementId, row.optionId, row.baseId, row.printerLimited ? 150 : null, row.deletedAt || row.withdrawnAt || row.retired ? 'відкликано' : 'активний', row.material,
+      ...[1, 2].map(i => row['colorLead' + i] == null ? null : leadBasis(i, row['leadBasis' + i]) === 'end' ? 'До кінця' : 'До зупинки')];
   });
   return '\uFEFF' + [headers, ...rows].map(row => row.map(quote).join(';')).join('\r\n');
 }

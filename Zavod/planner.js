@@ -1,5 +1,6 @@
-import { COLORS, number, splitterFor } from './core.js?v=60';
-import { dyeRequirements, dyeMode, normalizeDyeSlots, EMPTY_DYE } from './dye-slots.js?v=59';
+import { materialOf } from './materials.js?v=61';
+import { COLORS, number, splitterFor } from './core.js?v=61';
+import { dyeRequirements, dyeMode, normalizeDyeSlots, EMPTY_DYE } from './dye-slots.js?v=61';
 
 export const MAX_DRUMS = 500;
 
@@ -157,6 +158,7 @@ function expandValidated(jobs) {
       section: job.section,
       ...(conductorClass(job) !== null ? { coreClass: conductorClass(job) } : {}),
       ...(job.idealColor === true ? { idealColor: true } : {}),
+      ...(materialOf(job.material) ? { material: job.material } : {}),
       ...(job.marking === true ? { marking: true } : {}),
       ...(isThread(job) ? { finalDiameter: job.finalDiameter } : {}),
       ...(isThread(job) ? { mode: 'single' } : ['black', 'yellow-green'].includes(color) ? { mode: 'dual' } : job.idealColor === true ? { mode: 'single' } : ['single', 'dual'].includes(job.mode) ? { mode: job.mode } : {}),
@@ -279,14 +281,17 @@ export function scheduleJobs(jobs, existingDrums = [], options = {}) {
     const mode = isThread(drum) ? 'single' : ['black', 'yellow-green'].includes(drum.color) ? 'dual'
       : drum.idealColor === true ? 'single' : unchanged && ['single', 'dual'].includes(saved?.mode) ? saved.mode : drum.mode;
     const restored = { ...saved, ...drum, name: saved?.name ?? '', breakdowns: saved?.breakdowns ?? '', status };
-      if (!unchanged) {
-        delete restored.journalNumber;
-        delete restored.colorRun;
-      }
+    if (!unchanged) delete restored.journalNumber;
+    delete restored.colorRun;
     if (!drum.coreNumber) delete restored.coreNumber;
     if (!drum.coiling) delete restored.coiling;
     if (!drum.idealColor) delete restored.idealColor;
     if (!drum.marking) delete restored.marking;
+    const prior = options.previousJobs?.find(job => job.id === drum.jobId);
+    // Retain individual choices on unchanged jobs, and the material used on started drums.
+    const preserve = unchanged && (status !== 'queued' || prior && materialOf(prior.material) === materialOf(drum.material));
+    const material = materialOf(preserve ? saved.material : drum.material);
+    if (material) restored.material = material; else delete restored.material;
     if (!Object.hasOwn(drum, 'coreClass')) delete restored.coreClass;
     if (['single', 'dual'].includes(mode)) restored.mode = mode; else delete restored.mode;
     return restored;

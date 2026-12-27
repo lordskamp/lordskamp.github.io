@@ -1,12 +1,13 @@
 import { cardWarnings } from './technology.js?v=59';
-import { CATALOG_OPTIONS, selectionFor, referenceCard, baseFor, practicalFor } from './catalog-base.js?v=59';
+import { CATALOG_OPTIONS, selectionFor, referenceCard, baseFor, practicalFor } from './catalog-base.js?v=61';
 import { RECIPES } from './data.js?v=59';
 import { SOURCE_ANNOTATIONS } from './reference-data.js?v=59';
-import { forecastFor } from './forecast.js?v=60';
-import { withFirstColorLead } from './color-lead.js?v=60';
-import { number, firstSpeed, secondSpeed } from './core.js?v=60';
+import { forecastFor } from './forecast.js?v=62';
+import { applyMaterialLimit } from './speed-override.js?v=62';
+import { materialOf, compatibleMaterial } from './materials.js?v=61';
+import { number, firstSpeed, secondSpeed } from './core.js?v=61';
 import { hasPv3Modes, modeFor, supportsSingleColorMode } from './pv3-modes.js?v=59';
-import { threadSetup, threadDiameters } from './thread-settings.js?v=59';
+import { threadSetup, threadDiameters } from './thread-settings.js?v=61';
 
 export const VALUE_LABELS = { practical: 'Практичні', reference: 'Довідкові', forecast: 'Прогнозовані', manual: 'Орієнтовно · за твоєю швидкістю', rule: 'За налаштуванням' };
 const metric = row => ({
@@ -41,9 +42,10 @@ export function metricValues(info, key) {
 export function setupFor(optionId, section, catalog, color = 'blue', options = {}) {
   const option = selectionFor(optionId, section), card = referenceCard(option), row = card.rows.find(row => row.section === Number(section));
   const base = baseFor(option.id, section);
-  if (option.coreKind === 'thread') return threadSetup({ option, card, row, base, catalog, color, finalDiameter: options.finalDiameter,
-    stored: practicalFor(option.id, section, catalog, 'single', color, { finalDiameter: options.finalDiameter }) });
-  const ownRecords = [...(catalog?.recipes ?? []), ...(catalog?.calibrations ?? [])].filter(record => !record.deletedAt && !record.withdrawnAt && !record.retired && (!record.optionId || record.optionId === option.id)
+  const material = materialOf(options.material);
+  if (option.coreKind === 'thread') return applyMaterialLimit(threadSetup({ option, card, row, base, catalog, color, material, finalDiameter: options.finalDiameter,
+    stored: practicalFor(option.id, section, catalog, 'single', color, { material, finalDiameter: options.finalDiameter }) }), material);
+  const ownRecords = [...(catalog?.recipes ?? []), ...(catalog?.calibrations ?? [])].filter(record => compatibleMaterial(record, material) && !record.deletedAt && !record.withdrawnAt && !record.retired && (!record.optionId || record.optionId === option.id)
     && (record.optionId === option.id || record.cableId === option.id || option.practicalCableId && record.cableId === option.practicalCableId));
   const measured = ownRecords.filter(record => record.origin === 'measurement' && ['single', 'dual'].includes(record.mode))
     .sort((a, b) => Number(b.section === Number(section)) - Number(a.section === Number(section)) || Number(Boolean(b.optionId)) - Number(Boolean(a.optionId))
@@ -51,7 +53,7 @@ export function setupFor(optionId, section, catalog, color = 'blue', options = {
   const normalMode = option.mode !== 'unknown' ? option.mode : ownRecords.some(record => record.origin === 'measurement' && record.mode === 'single') ? 'single' : measured?.mode ?? base.mode;
   const selectedMode = options.allowColorOverride && ['single', 'dual'].includes(options.mode)
     ? options.mode : modeFor(option, color, ['single', 'dual'].includes(options.mode) ? options.mode : normalMode);
-  const stored = practicalFor(option.id, section, catalog, selectedMode === 'unknown' ? undefined : selectedMode, color);
+  const stored = practicalFor(option.id, section, catalog, selectedMode === 'unknown' ? undefined : selectedMode, color, { material });
   const practical = metric(stored);
   const annotations = SOURCE_ANNOTATIONS.filter(annotation => annotation[0] === card.source && annotation[2] === Number(section) && (annotation[1] === option.brand || annotation[1] === 'ПВС / ШВВП' && ['ПВС','ШВВП'].includes(option.brand)));
   const handwrittenAnnotation = annotations.find(annotation => annotation[3].startsWith('Шнек'));
@@ -85,7 +87,7 @@ export function setupFor(optionId, section, catalog, color = 'blue', options = {
     && record.mode === mode && number(record.maxSpeed) > 0).map(record => Number(record.section))).size >= 2;
   const forecastRecords = [...RECIPES, ...(catalog?.recipes ?? []), ...(catalog?.calibrations ?? [])];
   const coreClass = number(options.coreClass) ?? row.conductorClass ?? card.conductorClass ?? null;
-  const forecastOptions = { coreClass, optionId: option.id, mode: mode === 'unknown' ? undefined : mode,
+  const forecastOptions = { material, coreClass, optionId: option.id, mode: mode === 'unknown' ? undefined : mode,
     normalMode, color, workingSpeed: practical.workingSpeed ?? (learnedSpeedCurve ? null : reference.workingSpeed), matrix: number(card.profile ? reference.matrix : practical.matrix ?? reference.matrix),
     cableId: option.brand === '(H)05VV-F' && card.id === 'ysly-shared' ? 'ysly' : option.practicalCableId };
   let forecast = forecastFor(card, row, forecastRecords, forecastOptions);
@@ -139,10 +141,11 @@ export function setupFor(optionId, section, catalog, color = 'blue', options = {
   }
   const rpmConflict = Object.values(rpmSpeedBasis).some(speed => !speed || speed !== selectedSpeed)
     ? 'Швидкість запису обертів відсутня або відрізняється. Перерахунок заблоковано.' : undefined;
-  const info = { coreClass, rpmConflict, rpmSpeedBasis, annotations, option, card, row, base, stored, practical, practicalSources: [...practicalSources].filter(Boolean), reference, forecast, effective, sources,
+  const info = { material, coreClass, rpmConflict, rpmSpeedBasis, annotations, option, card, row, base, stored, practical, practicalSources: [...practicalSources].filter(Boolean), reference, forecast, effective, sources,
     mode: mode === 'unknown' ? forecast.mode ?? 'unknown' : mode, normalMode, color,
     stages: speedStages(effective.workingSpeed, sources.workingSpeed) };
-  return withFirstColorLead({ ...info, warnings: cardWarnings(info) });
+  const limited = applyMaterialLimit(info, material);
+  return { ...limited, warnings: cardWarnings(limited) };
 }
 
 export function tableSetups(catalog, selected = '') {

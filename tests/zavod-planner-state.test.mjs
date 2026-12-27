@@ -250,7 +250,7 @@ test('compact rows keep essential dye timing while formulas and explanations sta
     planner.renderQueue();
     const first = planner.transitionText(state.drums[0], 0);
     assert.match(first, /15\s?000 − 150 \+ 1\s?000 = 15\s?850 м/);
-    assert.match(first, /№2 — за 2\s?000 м до кінця \(старе налаштування\), на 13\s?000 м/);
+    assert.match(first, /№2 — за 2\s?000 м до кінця кабелю, на 13\s?000 м/);
     const head = planner.transitionText(state.drums[1], 1);
     assert.match(head, /№1 — орієнтовно за 300 м до зупинки, на 14\s?550 м/);
     assert.match(head, /розсікач/);
@@ -442,7 +442,14 @@ test('operator colour-lead anchors reach the drum calculation without replacing 
     const info = { mode: 'dual', stored: { colorLead2: testCase.stored }, practical: { colorLead2: testCase.practical },
       effective: { colorLead2: testCase.effective }, forecast: { fieldMethods: { colorLead2: testCase.method } } };
     withPlannerHarness(state, ({ planner }) => {
-      const event = planner.result(drums[0], 0).events[0];
+      const result = planner.result(drums[0], 0);
+      const event = result.events[0];
+      if (testCase.expected === 0) {
+        assert.equal(result.secondLead.value, 0);
+        assert.equal(event, undefined);
+        assert.match(result.warnings.join(' '), /після зупинки/);
+        return;
+      }
       assert.equal(event.lead, testCase.expected, JSON.stringify(testCase));
       assert.equal(event.at, 15000 - testCase.expected - (event.fromStop ? 150 : 0), JSON.stringify(testCase));
       assert.equal(state.rules.lead2, 2222, 'using an operator model cannot overwrite saved manual rules');
@@ -464,9 +471,9 @@ test('E1 drum cue uses the current speed and RPM, counting back from the stop ra
     assert.equal(plan.warnings.length, 0);
     assert.match(planner.transitionText(first, 0), /700 м до зупинки, на 7\s?800 м/);
     planner.renderQueue();
-    assert.match(element('drums').innerHTML, /class="first-cue">№1 ≈7\s?800 м/);
+    assert.match(element('drums').innerHTML, /Барвник №2: 6\s?900 м · №1: 7\s?800 м/);
     for (const id of ['drum-player', 'drums']) {
-      assert.match(element(id).innerHTML, /Колір №1, м<strong>≈7\s?800/);
+      assert.match(element(id).innerHTML, /Колір №1, м<strong>7\s?800/);
       assert.match(element(id).innerHTML, /Зупинка, м<strong>8\s?500/);
     }
     assert.equal(planner.result(next, 1).firstLead, null);
@@ -484,27 +491,63 @@ test('E1 drum cue uses the current speed and RPM, counting back from the stop ra
   }, (_id, _section, color) => color === 'yellow-green' ? info : { ...info, effective: { workingSpeed: 90, extruder1: 80 } });
 });
 
-test('paired readings belong to one drum, use adjusted coiling metres and survive restoring the plan', () => {
+test('stale trials cannot override the active pair or a measured zero on adjusted coiling metres', () => {
   const first = oldDrum({ id: 'one', cableId: optionFor('pv1').id, section: 1.5, length: '8600', breakdowns: '50',
-    colorRun: { speed: '320', rpm: '67' }, mode: 'single' });
+    material: 'Padana', colorRun: { speed: '100', rpm: '40' }, mode: 'single' });
   const next = oldDrum({ id: 'two', cableId: first.cableId, section: 1.5, color: 'brown', mode: 'single' });
   const state = { ...initialState(), rules: { ...DEFAULT_RULES } };
   restorePlanner({ drums: [first, next] }, state);
-  assert.deepEqual(state.drums[0].colorRun, { speed: 320, rpm: 67 });
+  assert.equal(state.drums[0].material, 'Padana');
+  assert.equal(state.drums[0].colorRun, undefined);
   assert.equal(state.drums[1].colorRun, undefined);
-  const info = { mode: 'single', effective: { workingSpeed: 300, extruder1: 80 }, practical: { colorLead1: 0 } };
+  const info = { mode: 'single', effective: { workingSpeed: 320, extruder1: 67 }, practical: {} };
   withPlannerHarness(state, ({ planner }) => {
     const current = state.drums[0];
     const plan = planner.result(current, 0);
-    assert.equal(plan.firstLead.manual, true);
+    assert.equal(plan.firstLead.manual, false);
     assert.deepEqual([plan.production.waste, plan.stopAt, plan.events[0].at], [50, 8500, 7800]);
-    delete current.colorRun;
+    info.practical.colorLead1 = 0;
     assert.equal(planner.result(current, 0).events[0].at, 8500);
     assert.equal(info.practical.colorLead1, 0);
     const missing = planner.result(current, 0, { mode: 'single', effective: { workingSpeed: 320, extruder1: null } });
     assert.equal(missing.events.length, 0);
-    assert.match(missing.warnings.join(' '), /Вкажи фактичну швидкість/);
+    assert.match(missing.warnings.join(' '), /Перевір швидкість і оберти/);
   }, () => info);
+});
+
+test('both cues use stop-relative pairs from the current drum and preserve explicit end measurements', () => {
+  const drum = oldDrum({ id:'one', cableId:globalCable.id, section:1.5, color:'yellow-green', length:'8650', breakdowns:'' });
+  const next = { ...drum, id:'two', color:'blue' };
+  const state = { ...initialState(), drums:[drum,next], jobs:[], planJobs:[], rules:{...DEFAULT_RULES} };
+  withPlannerHarness(state, ({planner}) => {
+    const run = {mode:'dual', effective:{workingSpeed:510,extruder1:80,extruder2:105}};
+    const plan = info => planner.result(drum,0,info);
+    const second = info => plan(info).events.find(e=>e.extruder === 2);
+    assert.deepEqual([second(run).lead,second(run).at],[2300,6200]);
+    assert.equal(plan(run).secondLead.source,'practical');
+    const observed = { ...run, stored:{ colorLead2:1500,leadBasis2:'end',colorLead1:750,leadBasis1:'end' } };
+    assert.deepEqual(plan(observed).events.map(e=>e.at),[7150,7900]);
+    assert.equal(second({...run,stored:{colorLead2:1500,leadBasis2:'stop'}}).at,7000);
+    assert.equal(second({...run,mode:'single'}),undefined);
+    assert.equal(second({...run,effective:{...run.effective,extruder2:null}}),undefined);
+  });
+});
+
+test('material follows jobs, survives reload and keeps an individual drum choice when regenerating the same job', () => {
+  const job = newJob(globalCable.id,1.5,{ material:'Docento',lengthsText:'8,65' });
+  const { drums,errors } = scheduleJobs([job]);
+  assert.deepEqual(errors,[]);
+  assert.ok(drums.length && drums.every(d => d.material === 'Docento'));
+  drums[0].material = 'Padana';
+  const state = initialState();
+  restorePlanner({jobs:[job],planJobs:[job],drums},state);
+  assert.equal(state.jobs[0].material,'Docento');
+  assert.equal(state.drums[0].material,'Padana');
+  const regenerated = scheduleJobs(state.jobs,state.drums,{previousJobs:state.planJobs}).drums;
+  assert.equal(regenerated.find(r => r.id === drums[0].id).material,'Padana');
+  state.jobs[0].material = 'PPI';
+  const changed = scheduleJobs(state.jobs,state.drums,{previousJobs:state.planJobs}).drums;
+  assert.ok(changed.every(d => d.material === 'PPI'));
 });
 
 test('legacy version 1 queues preserve operator order, ids, labels and faults with global cable settings', () => {
