@@ -99,6 +99,12 @@ test('control checks use a cooled diameter and distinguish missing data from mea
   assert.deepEqual(inspectControl(info,{sikoraOuter:99}),[]);
   assert.equal(inspectControl(info,{cooled:99, minimum:.1, speed:160, marking:true}).length,3);
   const r = {material:'CI',mode:'dual',from:'green',to:'blue',action2:'zero',lead2:1500,basis:'stop',rpm2:100,speed:200,scrap:0};
+  const first = { ...r, speed:320, rpm1:67, action1:'switch', lead1:700 };
+  const zero = { ...first, action1:'zero' };
+  assert.equal(compareLead([first],zero,1),700);
+  assert.equal(compareLead([zero],first,1),700);
+  assert.equal(compareLead([{...first,action1:'off'}],first,1),null);
+  assert.equal(compareLead([{...r,action2:'switch'}],r,2),null);
   assert.equal(compareLead([r],{...r,speed:100},2),750);
   for (const change of [{action2:'off'},{basis:'end'},{material:'TI 1'},{scrap:null}]) {
     assert.equal(compareLead([{...r,...change}],r,2),null);

@@ -1,8 +1,8 @@
-import { fmt, number, colorName } from './core.js?v=59';
+import { fmt, number, colorName } from './core.js?v=60';
 import { PIGMENTS } from './technology.js?v=59';
 import { findVariants } from './catalog-options.js?v=59';
 import { csv, catalogArchive } from './store.js?v=59';
-import { scaleColorLead } from './color-lead.js?v=59';
+import { scaleColorLead } from './color-lead.js?v=60';
 
 const journalKey = 'zavod-control-v1';
 const esc = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
@@ -125,7 +125,8 @@ export function compareLead(records, current, screw) {
   const lead = 'lead' + screw, rpm = 'rpm' + screw, action = 'action' + screw;
   if (current[lead] == null || !current.material || !current.from || !current.to || !current[action] || !current.basis || current[action] === 'off') return null;
   const prev = [...records].reverse().find(r => r.material === current.material && r.mode === current.mode
-    && r.from === current.from && r.to === current.to && r.basis === current.basis && r[action] === current[action]
+    && r.from === current.from && r.to === current.to && r.basis === current.basis
+    && (r[action] === current[action] || screw === 1 && ['zero', 'switch'].includes(r[action]) && ['zero', 'switch'].includes(current[action]))
     && r[lead] != null && r.speed > 0 && r[rpm] > 0 && r.scrap === 0);
   if (!prev) return null;
   return scaleColorLead({ lead: prev[lead], baseSpeed: prev.speed, baseRpm: prev[rpm],

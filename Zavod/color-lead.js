@@ -1,4 +1,45 @@
-import { number, positive } from './core.js?v=59';
+import { number, positive } from './core.js?v=60';
+
+// Two independent E1 trials. Only the run on the line measured a lead from
+// the actual stop. The bypass time and the uncertain December run do not enter it.
+export const COLOR_LEAD1_RUN = Object.freeze({ lead: 700, speed: 320, rpm: 67, rpmMin: 66, rpmMax: 68 });
+export const COLOR_LEAD1_BYPASS = Object.freeze({ seconds: 135, rpm: 67 });
+
+/** A change of pigment and setting its feed to 0% have the same E1 timing. */
+export function estimateColorLead1({ speed, rpm, practicalLead, noDye = false } = {}) {
+  const missing = { value: null, method: null, confidence: null };
+  if (noDye) return missing;
+  const measured = number(practicalLead);
+  if (Number.isSafeInteger(measured) && measured >= 0) {
+    return { value: measured, method: 'measured-value', confidence: 'high' };
+  }
+  const v = positive(speed), n = positive(rpm);
+  if (v === null || n === null) return missing;
+  const base = COLOR_LEAD1_RUN;
+  const value = Math.round(base.lead * (v / base.speed) * (base.rpm / n));
+  if (!Number.isSafeInteger(value) || value <= 0) return missing;
+  return { value, method: 'first-line-trial', confidence: 'low' };
+}
+
+// A paired manual reading is local to this calculation. Never feed it back
+// into a recipe, or combine RPM from one speed with a different line speed.
+export function firstColorLead(info, run = null) {
+  const speed = positive(run ? run.speed : info.effective?.workingSpeed);
+  const mismatch = !info.manualSpeed && Object.hasOwn(info.rpmSpeedBasis ?? {}, 'extruder1')
+    && positive(info.rpmSpeedBasis.extruder1) !== speed;
+  const rpm = positive(run ? run.rpm : mismatch ? null : info.effective?.extruder1);
+  const practicalLead = run ? null : [info.practical?.colorLead1, info.stored?.colorLead1]
+    .map(number).find(n => Number.isSafeInteger(n) && n >= 0);
+  return { speed, rpm, manual: Boolean(run), ...estimateColorLead1({ speed, rpm, practicalLead,
+    noDye: info.noDye || info.option?.coreKind === 'thread' }) };
+}
+
+export function withFirstColorLead(info) {
+  if (info.noDye || info.option?.coreKind === 'thread') return info;
+  const { value, method } = firstColorLead(info);
+  return { ...info, effective: { ...info.effective, colorLead1: value },
+    sources: { ...info.sources, colorLead1: value === null ? null : method === 'measured-value' ? 'practical' : 'forecast' } };
+}
 
 // Operator's approximate advance for EXTRUDER 2, confirmed 19.10.2026.
 // No screw RPM or line speeds were supplied for these anchors: do not turn

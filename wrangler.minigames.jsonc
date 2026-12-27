@@ -1,0 +1,28 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "lordskamp-minigames",
+  "main": "api/minigames-worker.js",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": true,
+  "build": {
+    "command": "node scripts/minigames-build.mjs",
+    "watch_dir": "Telegram Minigames/Racoon"
+  },
+  "assets": {
+    "directory": "./outputs/minigames-site",
+    "binding": "ASSETS"
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "GAME_SCORES", "class_name": "MinigameScores" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["MinigameScores"] }
+  ],
+  "vars": {
+    "BOT_USERNAME": "lordsgames_app",
+    "GAME_NAME": "raccoon_chop",
+    "GAME_ORIGIN": "https://lordskamp-minigames.lordskamp.workers.dev"
+  }
+}

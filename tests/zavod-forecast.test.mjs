@@ -471,7 +471,12 @@ test('every metallic catalog section has finite applicable estimates, including 
     if (reference.id !== 'speaker' && result.fieldMethods.sikoraOuter !== 'measured-value') {
       assert(result.sikoraOuter > result.matrix, `${option.id} ${section}: SIKORA ${result.sikoraOuter} <= matrix ${result.matrix}`);
     }
-    assert.equal(result.colorLead1 === null, false);
+    if (reference.id === 'speaker' && result.rpmSpeedBasis.extruder1 == null) {
+      // These handwritten RPMs have no speed. The historical default of 300 m is not a forecast.
+      assert.equal(result.colorLead1, null);
+    } else {
+      assert.equal(result.colorLead1, Math.round(700 * (result.rpmSpeedBasis.extruder1 / 320) * (67 / result.extruder1)));
+    }
     assert.equal(result.mode === 'single' ? result.colorLead2 : null, null);
     if (result.inferredMode) assert.equal(result.confidence, 'low');
   }

@@ -2,8 +2,9 @@ import { cardWarnings } from './technology.js?v=59';
 import { CATALOG_OPTIONS, selectionFor, referenceCard, baseFor, practicalFor } from './catalog-base.js?v=59';
 import { RECIPES } from './data.js?v=59';
 import { SOURCE_ANNOTATIONS } from './reference-data.js?v=59';
-import { forecastFor } from './forecast.js?v=59';
-import { number, firstSpeed, secondSpeed } from './core.js?v=59';
+import { forecastFor } from './forecast.js?v=60';
+import { withFirstColorLead } from './color-lead.js?v=60';
+import { number, firstSpeed, secondSpeed } from './core.js?v=60';
 import { hasPv3Modes, modeFor, supportsSingleColorMode } from './pv3-modes.js?v=59';
 import { threadSetup, threadDiameters } from './thread-settings.js?v=59';
 
@@ -141,7 +142,7 @@ export function setupFor(optionId, section, catalog, color = 'blue', options = {
   const info = { coreClass, rpmConflict, rpmSpeedBasis, annotations, option, card, row, base, stored, practical, practicalSources: [...practicalSources].filter(Boolean), reference, forecast, effective, sources,
     mode: mode === 'unknown' ? forecast.mode ?? 'unknown' : mode, normalMode, color,
     stages: speedStages(effective.workingSpeed, sources.workingSpeed) };
-  return { ...info, warnings: cardWarnings(info) };
+  return withFirstColorLead({ ...info, warnings: cardWarnings(info) });
 }
 
 export function tableSetups(catalog, selected = '') {

@@ -1,4 +1,4 @@
-import { COLORS, number, splitterFor } from './core.js?v=59';
+import { COLORS, number, splitterFor } from './core.js?v=60';
 import { dyeRequirements, dyeMode, normalizeDyeSlots, EMPTY_DYE } from './dye-slots.js?v=59';
 
 export const MAX_DRUMS = 500;
@@ -279,7 +279,10 @@ export function scheduleJobs(jobs, existingDrums = [], options = {}) {
     const mode = isThread(drum) ? 'single' : ['black', 'yellow-green'].includes(drum.color) ? 'dual'
       : drum.idealColor === true ? 'single' : unchanged && ['single', 'dual'].includes(saved?.mode) ? saved.mode : drum.mode;
     const restored = { ...saved, ...drum, name: saved?.name ?? '', breakdowns: saved?.breakdowns ?? '', status };
-    if (!unchanged) delete restored.journalNumber;
+      if (!unchanged) {
+        delete restored.journalNumber;
+        delete restored.colorRun;
+      }
     if (!drum.coreNumber) delete restored.coreNumber;
     if (!drum.coiling) delete restored.coiling;
     if (!drum.idealColor) delete restored.idealColor;

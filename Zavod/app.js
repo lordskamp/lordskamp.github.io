@@ -1,18 +1,20 @@
-import { openTechnology, download, comparison } from './technology-ui.js?v=59';
+import { openTechnology, download, comparison } from './technology-ui.js?v=60';
 import { initPhotoImport } from './photo-ui.js?v=59';
 import { CATALOG_CABLES as CABLES, CATALOG_BASES as RECIPES, optionFor, selectionFor, baseFor, recipeIdFor } from './catalog-base.js?v=59';
-import { COLORS, DEFAULT_RULES, number, fmt, colorName } from './core.js?v=59';
-import { createPlannerUI, restorePlanner } from './plan-ui.js?v=59';
-import { drumStatus } from './planner.js?v=59';
+import { COLORS, DEFAULT_RULES, number, fmt, colorName } from './core.js?v=60';
+import { createPlannerUI, restorePlanner } from './plan-ui.js?v=60';
+import { drumStatus } from './planner.js?v=60';
 import { initTelegram, haptic, openSource, setBackHandler } from './telegram.js?v=59';
 import { FIELDS, catalogArchive, cachedCatalog, loadCatalog, api } from './store.js?v=59';
-import { setupFor, tableSetups, metricValues, VALUE_LABELS } from './setup-data.js?v=59';
+import { setupFor, tableSetups, metricValues, VALUE_LABELS } from './setup-data.js?v=60';
 import { SOURCE_ANNOTATIONS } from './reference-data.js?v=59';
 import { initSplicePlanner } from './splice-ui.js?v=59';
 import { inferMeasurementMode, measurementRecords, measurementSignature, refreshPendingMeasurements } from './measurement-input.js?v=59';
-import { SPEED_STORAGE, speedKey, speedLimit, speedSetup, retainWorkingSpeed } from './speed-override.js?v=59';
-import { applyMarkingSpeed } from './marking.js?v=59';
+import { SPEED_STORAGE, speedKey, speedLimit, speedSetup, retainWorkingSpeed } from './speed-override.js?v=60';
+import { applyMarkingSpeed } from './marking.js?v=60';
 import { modeFor } from './pv3-modes.js?v=59';
+import { firstColorLead, COLOR_LEAD1_RUN, COLOR_LEAD1_BYPASS } from './color-lead.js?v=60';
+import { changeButton, editColorRun, validColorRun } from './color-change-ui.js?v=60';
 
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -45,6 +47,8 @@ function restore() {
   for (const [key] of RULES) if (Number.isInteger(number(saved.rules?.[key])) && number(saved.rules[key]) >= 0) state.rules[key] = number(saved.rules[key]);
   if (saved.overrides && typeof saved.overrides === 'object') state.overrides = saved.overrides;
   if (typeof saved.currentTarget === 'string') state.currentTarget = saved.currentTarget.slice(0, 20);
+  if (typeof saved.colorLength === 'string') state.colorLength = saved.colorLength.slice(0, 12);
+  state.colorRun = validColorRun(saved.colorRun);
   restorePlanner(saved, state);
   return state;
 }
@@ -58,6 +62,7 @@ const planLocked = () => planDrum && (planDrum.idealColor || ['black','yellow-gr
 const savedSpeeds = read(SPEED_STORAGE);
 const localSpeeds = savedSpeeds && typeof savedSpeeds === 'object' && !Array.isArray(savedSpeeds) ? savedSpeeds : {};
 let speedEditContext = null;
+let currentLead = null;
 const localSetup = (cableId, section, color, finalDiameter, mode, allowColorOverride = false, coreClass) => {
   const preferred = mode ?? (allowColorOverride ? 'dual' : undefined);
   const original = setupFor(cableId, section, catalog, color, { finalDiameter, coreClass, mode: allowColorOverride ? preferred : preferred ? modeFor(optionFor(cableId), color, preferred) : undefined, allowColorOverride }), selected = localSpeeds[speedKey(original)];
@@ -73,6 +78,7 @@ const persist = () => { if (!write(STORAGE, state)) toast('План не збе�
 function toast(message) { $('toast').textContent = message; $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, 4500); }
 initSplicePlanner({ toast, initialDraft: read(STORAGE)?.splicePlan });
 const planner = createPlannerUI({ state, getSetup: localSetup, persist, toast, haptic, onCableInfo: drum => {
+  state.colorRun = null;
   state.cableId = drum.cableId; state.section = drum.section; state.color = drum.color;
   planDrum = { ...drum, mode: planner.setup(drum).mode };
   if (isThread(drum.cableId)) state.finalDiameter = String(drum.finalDiameter ?? '');
@@ -105,6 +111,7 @@ function renderSelectors() {
 }
 function renderSetup() {
   const info = setup(), r = recipe(), thread = isThread(state.cableId);
+  renderColorChange(info);
   delete document.documentElement.dataset.wireColor;
   const predicted = key => info.sources[key] === 'forecast' || key !== 'workingSpeed' && info.sources[key] === 'manual';
   const value = key => `<strong title="${esc(VALUE_LABELS[info.sources[key]] ?? '')}">${predicted(key) && info.effective[key] != null ? '<span class="estimate-mark" aria-label="Орієнтовно">≈</span>' : ''}${display(info.effective[key])}</strong>`;
@@ -129,12 +136,43 @@ function renderSetup() {
     const label = FIELDS.find(([field]) => field === (key === 'workingSpeed' ? 'maxSpeed' : key))?.[1];
     return `<div><dt>${esc(label)}</dt><dd>${metricValues(info, key).filter(item => item.value != null).map(item => `${esc(item.label)}: <b>${display(item.value)}</b>`).join(' · ')}</dd></div>`;
   }).join('');
-  const colorLead = thread ? '' : `<p>Зміна барвника: №1 — приблизно за ${fmt(info.effective.colorLead1 ?? state.rules.lead1)} м${info.mode === 'dual' ? `; №2 — за ${fmt(info.effective.colorLead2 ?? state.rules.lead2)} м` : ''}.</p>`;
+  const base = COLOR_LEAD1_RUN, bypass = COLOR_LEAD1_BYPASS;
+  const colorLead = thread ? '' : `<p>№1 · зміна кольору або подача 0%. Замір на лінії — ${base.lead} м до зупинки при ${base.speed} м/хв і ${base.rpm} об/хв (${base.rpmMin}–${base.rpmMax}). Прогноз — ${base.lead} × швидкість / ${base.speed} × ${base.rpm} / оберти №1. Окремий замір на байпасі (${bypass.seconds} с при ${bypass.rpm} об/хв) у формулу не входить.</p>${info.mode === 'dual' ? `<p>Барвник №2 — за ${fmt(info.effective.colorLead2 ?? state.rules.lead2)} м.</p>` : ''}`;
   $('source-content').innerHTML = `<p>≈ — розраховане значення. ${thread ? 'Один екструдер, без барвника.' : ''}</p><dl class="setup-comparisons">${comparisons}</dl>${colorLead}${sourceContent(r, info)}`;
   $('tech-open').textContent = info.warnings?.length ? 'Звірити · ' + info.warnings.length : 'Карта';
   $('tech-open').classList.toggle('tech-alert', Boolean(info.warnings?.length));
   $('source-details').querySelector('summary').textContent = 'Джерела';
 }
+function renderColorChange(info) {
+  const field = $('color-length');
+  const index = planDrum ? state.drums.findIndex(d => d.id === planDrum.id) : -1;
+  const planned = index >= 0 ? planner.result(state.drums[index], index, info) : null;
+  currentLead = isThread(state.cableId) ? null : planned ? planned.firstLead : firstColorLead(info, state.colorRun);
+  $('first-change').hidden = !currentLead;
+  if (!currentLead) return;
+  field.readOnly = Boolean(planned);
+  field.value = planned ? String(planned.length) : state.colorLength ?? '';
+  renderColorPoint();
+}
+function renderColorPoint() {
+  $('color-point').innerHTML = changeButton(currentLead, $('color-length').value, state.rules.bath);
+}
+$('color-length').addEventListener('input', event => {
+  if (planDrum || !currentLead) return;
+  state.colorLength = event.target.value;
+  renderColorPoint(); persist();
+});
+$('color-point').addEventListener('click', () => {
+  if (!currentLead) return;
+  const drum = planDrum && state.drums.find(d => d.id === planDrum.id);
+  editColorRun(currentLead, $('color-length').value, state.rules.bath, setupPlanMarking, run => {
+    const target = drum || state;
+    if (run) target.colorRun = run;
+    else delete target.colorRun;
+    persist();
+    renderColorChange(setup()); haptic();
+  });
+});
 function checkSpeed(value) {
   if (setupPlanMarking && number(value) > 150) return { error: 'З маркуванням максимум 150 м/хв.' };
   return speedSetup(speedEditContext.info, value);
@@ -164,6 +202,7 @@ function saveWorkingSpeed(reset = false) {
   if (reset || speed === number(speedEditContext.info.effective.workingSpeed)) delete localSpeeds[speedEditContext.key];
   else localSpeeds[speedEditContext.key] = speed;
   const saved = write(SPEED_STORAGE, localSpeeds);
+  if (state.colorRun) { delete state.colorRun; persist(); }
   $('working-speed-dialog').close(); renderSetup();
   if (view === 'plan') renderPlan();
   toast(saved ? reset ? 'Початкову швидкість повернуто' : 'Швидкість та оберти перераховано' : 'Швидкість застосовано. Не вдалося зберегти її на пристрої.');
@@ -219,6 +258,7 @@ function forecastContent(forecast) {
     'empirical-extrapolation': 'Продовження власної практичної кривої',
     'related-empirical': 'Практичні оберти схожих кабелів',
     'measured-lead': 'Практичне випередження зміни барвника',
+    'first-line-trial': 'За швидкістю й обертами №1 від заміру 700 м до зупинки',
     'operator-anchor': 'Приблизний орієнтир для другого екструдера',
     'operator-interpolation': 'Між приблизними орієнтирами для другого екструдера',
     'default-lead': 'Стандартна поправка',
@@ -558,6 +598,7 @@ document.addEventListener('click', event => {
     $('cable').dispatchEvent(new window.Event('change'));
   });
   if (target.id === 'toggle-extruder-2' && !planLocked() && !isThread(state.cableId)) {
+    state.colorRun = null;
     const current = setup();
     const mode = current.mode === 'single' ? 'dual' : 'single';
     const next = setupFor(state.cableId, state.section, catalog, planDrum?.color ?? 'blue', { coreClass: planDrum?.coreClass, finalDiameter: state.finalDiameter, mode, allowColorOverride: true });
@@ -582,7 +623,7 @@ $('thread-final-diameter').addEventListener('input', () => {
   state.finalDiameter = $('thread-final-diameter').value; persist(); renderSetup();
 });
 for (const id of ['cable', 'section', 'color']) $(id).addEventListener('change', () => {
-  if (id === 'cable' || id === 'section') { planDrum = null; setupPlanMarking = false; }
+  if (id === 'cable' || id === 'section') { planDrum = null; setupPlanMarking = false; state.colorRun = null; }
   if (id === 'cable') { state.cableId = $('cable').value; if (!CABLES.find(c => c.id === state.cableId).sections.includes(state.section)) state.section = CABLES.find(c => c.id === state.cableId).sections[0]; }
   if (id === 'section') state.section = Number($('section').value);
   if (id === 'color') state.color = $('color').value;

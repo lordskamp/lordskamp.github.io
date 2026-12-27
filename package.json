@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev:minigames": "wrangler dev --config wrangler.minigames.jsonc --port 8794",
+    "test:minigames": "node --test tests/minigames.test.mjs",
+    "deploy:minigames": "wrangler deploy --config wrangler.minigames.jsonc",
+    "setup:minigames": "node scripts/minigames-setup.mjs",
     "build": "node scripts/glisse-build.mjs && node scripts/shyfr-content.mjs validate && node scripts/hvylia-build.mjs",
     "build:glass": "node scripts/glisse-build.mjs",
     "build:hvylia": "node scripts/hvylia-build.mjs",

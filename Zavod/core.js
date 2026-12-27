@@ -85,6 +85,17 @@ export function splitterFor(color, mode, noDye = false) {
   return color === 'yellow-green' ? 'striped' : 'plain';
 }
 
+/** E1 is timed from the stop, never from the screen's rollover reserve. */
+export function firstColorPoint(length, bath, lead) {
+  const metres = positive(length), inBath = number(bath), advance = number(lead);
+  if (!Number.isSafeInteger(metres) || !Number.isSafeInteger(inBath) || inBath < 0 || metres <= inBath) {
+    return { stopAt: null, at: null };
+  }
+  const stopAt = metres - inBath;
+  const valid = Number.isSafeInteger(advance) && advance >= 0 && advance <= stopAt;
+  return { stopAt, at: valid ? stopAt - advance : null };
+}
+
 /** Every counter here is local to one output drum. No automatic machine control. */
 export function planDrum(drum, nextDrum, mode, inputRules = {}) {
   const rules = { ...DEFAULT_RULES, ...inputRules };
@@ -119,6 +130,7 @@ export function planDrum(drum, nextDrum, mode, inputRules = {}) {
   // on the same conductor keep the reserve, including a later head/mode stop.
   const transition = Boolean(nextDrum && !drum.noDye && !nextDrum.noDye && nextDrum.color !== drum.color && !cableChange);
   const events = [];
+  let firstDyeChange = false;
   const warnings = [];
   let target = length;
   let formula = `${fmt(length)} м`;
@@ -140,16 +152,17 @@ export function planDrum(drum, nextDrum, mode, inputRules = {}) {
         // E1 advance is measured from the planned stop; legacy E2 settings
         // retain their existing end-of-drum basis.
         const fromStop = extruder === 1;
-        const at = (fromStop ? length - rules.bath : length) - lead;
-        if (at < 0) warnings.push(`Для №${extruder} випередження ${fmt(lead)} м раніше початку барабана. Перехід потребує окремого плану.`);
+        const at = fromStop ? firstColorPoint(length, rules.bath, lead).at : length - lead;
+        if (at == null || at < 0) warnings.push(`Для №${extruder} випередження ${fmt(lead)} м раніше початку барабана. Перехід потребує окремого плану.`);
         else events.push(fromStop ? { extruder, at, lead, dye, fromStop: true } : { extruder, at, lead, dye });
       };
       if (mode === 'dual' && next.second !== 'Вимкнений' && first.second !== next.second) addEvent(2, rules.lead2, next.second);
-      if (first.first !== next.first) addEvent(1, rules.lead1, next.first);
+      firstDyeChange = first.first !== next.first;
+      if (firstDyeChange && !rules.skipFirstLead) addEvent(1, rules.lead1, next.first);
     }
   }
   events.sort((a, b) => a.at - b.at);
-  return { errors, warnings, length, target: errors.length ? null : target, formula, transition, events, nextColor: nextDrum?.color ?? null, ...changes };
+  return { errors, warnings, length, target: errors.length ? null : target, formula, transition, firstDyeChange, events, nextColor: nextDrum?.color ?? null, ...changes };
 }
 
 /** Add to the current screen setting, only when an extra length is explicitly configured. */

@@ -10,6 +10,10 @@ wrangler.toml
 coverage/
 outputs/shyfr-private-kv.json
 outputs/hvylia-site/
+outputs/minigames-site/
+outputs/minigames-worker/
+outputs/minigames-preview/
+.minigames-bot.local.json
 outputs/hvylia-worker/
 outputs/hvylia-worker-configuration.d.ts
 outputs/hvylia-check/

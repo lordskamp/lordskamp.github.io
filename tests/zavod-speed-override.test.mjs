@@ -3,6 +3,7 @@ import test from 'node:test';
 import { speedRpm } from '../Zavod/rpm.js';
 import { speedKey, speedLimit, speedSetup, retainWorkingSpeed } from '../Zavod/speed-override.js';
 import { setupFor } from '../Zavod/setup-data.js';
+import { applyMarkingSpeed } from '../Zavod/marking.js';
 
 const base = (changes = {}) => ({
   option: { id: 'h07v-k--h07v-k' }, row: { section: 2.5, maxSpeed: 400 }, mode: 'dual', color: 'blue',
@@ -23,6 +24,20 @@ test('manual speed adjusts both extruders from one measured pair without changin
   assert.equal(result.info.sources.extruder1, 'manual');
   assert.deepEqual(result.info.stages, { first: 40, second: 80, working: 100, source: 'manual' });
   assert.deepEqual(info, original);
+});
+
+test('E1 lead follows the displayed speed/RPM pair, including the printer limit and unusable RPM', () => {
+  const info = base({ effective: { workingSpeed: 320, extruder1: 67, extruder2: 100, colorLead1: 300 },
+    rpmSpeedBasis: { extruder1: 320, extruder2: 320 } });
+  const half = speedSetup(info, 160).info;
+  assert.deepEqual([half.effective.extruder1, half.effective.colorLead1], [33.5, 700]);
+  const marked = applyMarkingSpeed(info, true);
+  assert.deepEqual([marked.effective.workingSpeed, marked.effective.extruder1, marked.effective.colorLead1], [150, 31.4, 700]);
+  const missing = retainWorkingSpeed({ ...info, rpmConflict: 'unknown speed' }, 160);
+  assert.equal(missing.effective.colorLead1, null);
+  const measured = applyMarkingSpeed({ ...info, practical: { ...info.practical, colorLead1: 450 } }, true);
+  assert.equal(measured.effective.colorLead1, 450);
+  assert.equal(info.effective.colorLead1, 300);
 });
 
 test('manual speed always scales the original pair and reset preserves exact practical RPM', () => {

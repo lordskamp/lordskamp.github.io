@@ -450,6 +450,63 @@ test('operator colour-lead anchors reach the drum calculation without replacing 
   }
 });
 
+test('E1 drum cue uses the current speed and RPM, counting back from the stop rather than the screen reserve', () => {
+  const first = oldDrum({ id: 'first', cableId: globalCable.id, section: 1.5, length: '8650', color: 'yellow-green', breakdowns: '' });
+  const next = { ...first, id: 'next', color: 'blue' };
+  const state = { ...initialState(), jobs: [], planJobs: [], drums: [first, next], rules: { ...DEFAULT_RULES } };
+  const info = { mode: 'dual', stored: {}, effective: { workingSpeed: 320, extruder1: 67, colorLead1: 300, colorLead2: 1600 },
+    forecast: { fieldMethods: { colorLead2: 'operator-anchor' } } };
+  withPlannerHarness(state, ({ planner, element }) => {
+    const plan = planner.result(first, 0);
+    assert.deepEqual([plan.length, plan.target, plan.stopAt], [8650, 9500, 8500]);
+    assert.deepEqual(plan.events.map(e => [e.extruder, e.at, e.lead]), [[2, 6900, 1600], [1, 7800, 700]]);
+    assert.equal(plan.firstLead.method, 'first-line-trial');
+    assert.equal(plan.warnings.length, 0);
+    assert.match(planner.transitionText(first, 0), /700 м до зупинки, на 7\s?800 м/);
+    planner.renderQueue();
+    assert.match(element('drums').innerHTML, /class="first-cue">№1 ≈7\s?800 м/);
+    for (const id of ['drum-player', 'drums']) {
+      assert.match(element(id).innerHTML, /Колір №1, м<strong>≈7\s?800/);
+      assert.match(element(id).innerHTML, /Зупинка, м<strong>8\s?500/);
+    }
+    assert.equal(planner.result(next, 1).firstLead, null);
+    first.length = '800';
+    assert.equal(planner.result(first, 0).events.length, 0);
+    first.length = '8650';
+    first.color = 'brown';
+    assert.equal(planner.result(first, 0).firstLead, null, 'only E2 changes');
+    first.color = 'yellow-green';
+    next.section = 2.5;
+    assert.equal(planner.result(first, 0).firstLead, null, 'conductor change');
+    next.section = 1.5;
+    first.status = 'done';
+    assert.equal(planner.result(first, 0).firstLead, null);
+  }, (_id, _section, color) => color === 'yellow-green' ? info : { ...info, effective: { workingSpeed: 90, extruder1: 80 } });
+});
+
+test('paired readings belong to one drum, use adjusted coiling metres and survive restoring the plan', () => {
+  const first = oldDrum({ id: 'one', cableId: optionFor('pv1').id, section: 1.5, length: '8600', breakdowns: '50',
+    colorRun: { speed: '320', rpm: '67' }, mode: 'single' });
+  const next = oldDrum({ id: 'two', cableId: first.cableId, section: 1.5, color: 'brown', mode: 'single' });
+  const state = { ...initialState(), rules: { ...DEFAULT_RULES } };
+  restorePlanner({ drums: [first, next] }, state);
+  assert.deepEqual(state.drums[0].colorRun, { speed: 320, rpm: 67 });
+  assert.equal(state.drums[1].colorRun, undefined);
+  const info = { mode: 'single', effective: { workingSpeed: 300, extruder1: 80 }, practical: { colorLead1: 0 } };
+  withPlannerHarness(state, ({ planner }) => {
+    const current = state.drums[0];
+    const plan = planner.result(current, 0);
+    assert.equal(plan.firstLead.manual, true);
+    assert.deepEqual([plan.production.waste, plan.stopAt, plan.events[0].at], [50, 8500, 7800]);
+    delete current.colorRun;
+    assert.equal(planner.result(current, 0).events[0].at, 8500);
+    assert.equal(info.practical.colorLead1, 0);
+    const missing = planner.result(current, 0, { mode: 'single', effective: { workingSpeed: 320, extruder1: null } });
+    assert.equal(missing.events.length, 0);
+    assert.match(missing.warnings.join(' '), /Вкажи фактичну швидкість/);
+  }, () => info);
+});
+
 test('legacy version 1 queues preserve operator order, ids, labels and faults with global cable settings', () => {
   const saved = {
     version: 1,

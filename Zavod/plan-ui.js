@@ -1,11 +1,12 @@
-import { openControl } from './technology-ui.js?v=59';
+import { openControl } from './technology-ui.js?v=60';
 import { calculateProduction, coilLength, isCoilingBrand } from './coiling.js?v=59';
-import { estimateColorLead2 } from './color-lead.js?v=59';
-import { applyMarkingSpeed } from './marking.js?v=59';
-import { VALUE_LABELS } from './setup-data.js?v=59';
+import { estimateColorLead2, firstColorLead } from './color-lead.js?v=60';
+import { changeButton, editColorRun, validColorRun } from './color-change-ui.js?v=60';
+import { applyMarkingSpeed } from './marking.js?v=60';
+import { VALUE_LABELS } from './setup-data.js?v=60';
 import { normalizeDyeSlots, planDyeSlots, EMPTY_DYE } from './dye-slots.js?v=59';
-import { COLORS, colorName, dyePlan, fmt, number, planDrum, splitterFor } from './core.js?v=59';
-import { MAX_DRUMS, parseJobLengths, scheduleJobs, recommendOrder, moveDrum, planSummary, drumStatus, setDrumStatus, productionSummary, journalNumbers, lastJournalNumber, nextDrumStatus } from './planner.js?v=59';
+import { COLORS, DEFAULT_RULES, colorName, dyePlan, fmt, number, planDrum, splitterFor } from './core.js?v=60';
+import { MAX_DRUMS, parseJobLengths, scheduleJobs, recommendOrder, moveDrum, planSummary, drumStatus, setDrumStatus, productionSummary, journalNumbers, lastJournalNumber, nextDrumStatus } from './planner.js?v=60';
 import { CATALOG_CABLES, optionFor, selectionFor } from './catalog-base.js?v=59';
 import { shiftSettings, coreClass, conductorRequirements, estimateShift, requiredTools } from './plan-resources.js?v=59';
 
@@ -99,6 +100,7 @@ export function restorePlanner(saved, state) {
     let active = false;
     return (Array.isArray(rows) ? rows : []).filter(d => d && COLORS.some(c => c.id === d.color)).slice(0, MAX_DRUMS).map((d, i) => {
     const cable = selectionFor(d.cableId, d.section) ?? optionFor(state.cableId);
+    const colorRun = !isThread(cable.id) && validColorRun(d.colorRun, d.marking);
     let status = drumStatus(d);
     if (status === 'active') { if (active) status = 'queued'; else active = true; }
     return { id: typeof d.id === 'string' && d.id.trim() && d.id.length <= 400 ? d.id : `drum-${i}`,
@@ -108,6 +110,7 @@ export function restorePlanner(saved, state) {
       ...(!isThread(cable.id) && coreClass(d.coreClass) ? { coreClass: coreClass(d.coreClass) } : {}),
       color: d.color, length: String(d.length ?? '').slice(0, 20), name: String(d.name ?? '').slice(0, 80), breakdowns: combinedMarks(d), ...(Number.isSafeInteger(d.journalNumber) && d.journalNumber > 0 ? { journalNumber: d.journalNumber } : {}), ...(d.coiling === true ? { coiling: true } : {}), ...(d.idealColor === true ? { idealColor: true } : {}), ...(d.marking === true ? { marking: true } : {}), status,
       ...(['single', 'dual'].includes(d.mode) ? { mode: d.mode } : {}),
+      ...(colorRun ? { colorRun } : {}),
       ...(isThread(cable.id) ? { finalDiameter: savedDiameter(d.finalDiameter) } : {}) };
     });
   };
@@ -166,28 +169,25 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
     }
     return setupCache.get(key);
   };
-  function result(drum, i) {
-    const info = setup(drum), next = drumStatus(drum) === 'done' ? null : nextDrum(i);
+  function result(drum, i, info = setup(drum)) {
+    const next = drumStatus(drum) === 'done' ? null : nextDrum(i);
     const nextInfo = next ? setup(next) : null;
-    const rules = { ...state.rules };
-    let lead2FromStop = false, firstLeadMeasured = false;
-    for (const [field, rule] of [['colorLead1', 'lead1'], ['colorLead2', 'lead2']]) {
-      const own = [info.practical?.[field], info.stored?.[field]].map(number).find(value => value !== null && value >= 0);
-      const explicitClass = coreClass(drum.coreClass);
-      const classEstimate = field === 'colorLead2' && explicitClass ? estimateColorLead2({ conductorClass: explicitClass, section: drum.section, mode: info.mode, noDye: info.noDye }) : null;
-      const modeled = ['operator-anchor', 'operator-interpolation'].includes(info.forecast?.fieldMethods?.[field]);
-      const model = field === 'colorLead2' && explicitClass ? classEstimate?.value : modeled ? number(info.effective?.[field]) : null;
-      const lead = own ?? (model !== null && model !== undefined && model >= 0 ? model : null);
-      if (field === 'colorLead1') firstLeadMeasured = own !== undefined;
-      if (lead !== null && lead >= 0) rules[rule] = lead;
-      if (field === 'colorLead2' && own === undefined && model !== null && model !== undefined && model >= 0) lead2FromStop = true;
+    const rules = { ...DEFAULT_RULES, ...state.rules };
+    const firstLead = firstColorLead(info, validColorRun(drum.colorRun, drum.marking));
+    if (firstLead.value !== null) rules.lead1 = firstLead.value;
+    else {
+      // Never substitute a generic 300 m for a missing or mismatched RPM pair.
+      const pvs = optionFor(drum.cableId)?.id === 'pvs-380--pvs'
+        && drum.color === 'yellow-green' && next?.color === 'brown' && nextInfo?.mode === 'single';
+      rules.skipFirstLead = pvs || Boolean(info.effective && rules.lead1 === DEFAULT_RULES.lead1);
     }
-    // The PVS observation does not establish a stop-relative lead: the actual
-    // operating settings and exact stop reading are unknown. Do not schedule
-    // a calculated switch until a suitable practical lead is recorded.
-    const uncalibratedPvsTransition = optionFor(drum.cableId)?.id === 'pvs-380--pvs'
-      && drum.color === 'yellow-green' && next?.color === 'brown' && nextInfo?.mode === 'single' && !firstLeadMeasured;
-    if (uncalibratedPvsTransition) rules.lead1 = 0;
+    const own2 = [info.practical?.colorLead2, info.stored?.colorLead2].map(number).find(value => value !== null && value >= 0);
+    const explicitClass = coreClass(drum.coreClass);
+    const model2 = explicitClass
+      ? estimateColorLead2({ conductorClass: explicitClass, section: drum.section, mode: info.mode, noDye: info.noDye }).value
+      : ['operator-anchor', 'operator-interpolation'].includes(info.forecast?.fieldMethods?.colorLead2) ? number(info.effective?.colorLead2) : null;
+    const lead2FromStop = own2 === undefined && model2 != null && model2 >= 0;
+    if (own2 !== undefined || lead2FromStop) rules.lead2 = own2 ?? model2;
     const brand = optionFor(drum.cableId)?.brand;
     const coiling = isCoilingBrand(brand);
     const production = calculateProduction(drum.length, drum.breakdowns, drum.joints, coiling, coilLength(brand, drum.section));
@@ -203,10 +203,11 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
     }
     const planned = planDrum({ ...drum, length: production.target ?? drum.length, mode: info.mode, noDye: info.noDye }, next ? { ...next, mode: nextInfo.mode, noDye: nextInfo.noDye } : null, info.mode, { ...rules, currentSplitter: mountedSplitter });
     const errors = [...new Set([...planned.errors, ...production.errors])];
-    if (planned.transition && uncalibratedPvsTransition) {
-      planned.events = planned.events.filter(event => event.extruder !== 1);
-      planned.warnings.push('Для №1 момент перемикання не визначено: потрібен практичний замір для цього переходу.');
-    } else if (planned.transition && planned.events.some(event => event.extruder === 1) && !firstLeadMeasured) {
+    if (planned.firstDyeChange && rules.skipFirstLead) {
+      planned.warnings.push('Для №1 момент перемикання не визначено. Вкажи фактичну швидкість і оберти №1.');
+    } else if (planned.firstDyeChange && firstLead.value === null) {
+      firstLead.value = rules.lead1;
+      firstLead.method = 'default-lead';
       planned.warnings.push('Для №1 використано загальне налаштування, а не перевірений замір. Момент перемикання потрібно уточнити.');
     }
     const stopAt = planned.transition ? Math.max(0, planned.length - rules.bath) : null;
@@ -218,7 +219,17 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
         return [{ ...event, at, fromStop: true }];
       }).sort((a, b) => a.at - b.at);
     }
-    return { ...planned, errors, target: errors.length ? null : planned.target, splice: production.splice, production, stopAt, coiling };
+    return { ...planned, errors, target: errors.length ? null : planned.target, splice: production.splice, production, stopAt, coiling,
+      firstLead: planned.firstDyeChange && !errors.length ? firstLead : null };
+  }
+  function editFirstChange(i) {
+    const drum = state.drums[i], r = result(drum, i);
+    if (!r.firstLead) return;
+    editColorRun(r.firstLead, r.length, state.rules.bath, drum.marking, run => {
+      if (run) drum.colorRun = run;
+      else delete drum.colorRun;
+      persist(); renderOutputs(); haptic();
+    });
   }
   const nextDrum = i => state.drums.slice(i + 1).find(d => drumStatus(d) !== 'done');
   function transitionText(drum, i) {
@@ -260,6 +271,7 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
     if (r.errors.length) return `<p class="error">${r.errors.map(esc).join('<br>')}</p>`;
     const supply = isThread(drum.cableId) ? '' : `<p class="drum-supply quiet">Жили на цей барабан: <b>${fmt(number(drum.length) / 1000, 3)} км</b>${esc(classLabel(drum))}. Технологічні втрати окремо.</p>`;
     return `${supply}${r.target > 0 ? `<div class="target"><span>Довжина на екрані</span><strong>${fmt(r.target)} <small>м</small></strong></div>` : ''}
+      ${r.firstLead ? changeButton(r.firstLead, r.length, state.rules.bath, 'action') : ''}
       ${r.transition ? transitionSteps(r) : `<p class="quiet">${r.cableChange ? `Зупинися раніше: решта ${isThread(drum.cableId) ? 'нитки' : 'жили'} вже у ванні. Резерв зміни кольору не додається.` : r.setupChange ? isThread(drum.cableId) ? 'Перехід після зупинки. Без барвника.' : 'Перехід після зупинки. Випередження зміни барвника не розраховується.' : isThread(drum.cableId) ? 'Без барвника.' : 'Без поправки на зміну кольору.'}</p>${r.cableChange ? `<p class="quiet formula">${esc(r.formula)}</p>` : ''}`}
       ${r.warnings.map(w => `<p class="error">${esc(w)}</p>`).join('')}${r.splice?.spliceCount ? `<p class="drum-splice-label">На лейбл: <b data-splice-label>${esc(r.splice.label)}</b></p>` : ''}${r.coiling ? `<p class="drum-splice-label">Бухтовка: <b>${fmt(r.production.coils)} × ${fmt(r.production.size)} м</b>${r.production.remainder ? ` · залишок ${fmt(r.production.remainder)} м` : ''}</p><p class="quiet">Додатково: <b>+${fmt(r.production.waste)} м</b> · потрібна довжина: <b>${fmt(r.production.target)} м</b>. Неповні відрізки до позначок не входять у бухти.</p>` : ''}`;
   }
@@ -355,7 +367,9 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
   }
   function compact(drum, i) {
     const r = result(drum, i), status = drumStatus(drum);
-    const screen = r.target !== number(drum.length) && status !== 'done' && r.target > 0 ? `<small>Екран ${fmt(r.target)} м</small>` : '';
+    const first = r.firstLead && r.events.find(e => e.extruder === 1);
+    const screen = first ? `<small class="first-cue">№1 ${first.lead === 0 ? 'після стопу' : '≈' + fmt(first.at) + ' м'}</small>`
+      : r.target !== number(drum.length) && status !== 'done' && r.target > 0 ? `<small>Екран ${fmt(r.target)} м</small>` : '';
     const title = isThread(drum.cableId) ? cableLabel(drum.cableId) + diameterLabel(drum.finalDiameter) : `${cableLabel(drum.cableId)} ${fmt(drum.section)}`;
     const cue = status === 'done' ? '' : r.errors.length ? 'Перевір довжину' : r.target === 0 ? 'Перевір зупинку' : r.transition ? r.events.length ? r.events.map(event => `№${event.extruder}: ${fmt(event.at)} м`).join(' · ') + (r.setupChange ? ' · стоп' : '') : 'Перевір зміну барвника' : r.cableChange ? isThread(drum.cableId) ? 'Зміна нитки' : 'Зміна жили' : r.headChange ? 'Змінити розсікач' : r.modeChange ? 'Перемкнути екструдери' : r.matrixChange ? 'Змінити матрицю' : '';
     const priorClass = coreClass(state.drums[i - 1]?.coreClass), currentClass = coreClass(drum.coreClass);
@@ -424,6 +438,7 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
       <div class="player-grid">${metric('Шнек №1', value('extruder1'), 'об/хв', info.sources?.extruder1)}${metric('Шнек №2', info.mode === 'single' ? 'Вимкнено' : value('extruder2'), info.mode === 'single' ? '' : 'об/хв', info.mode === 'single' ? '' : info.sources?.extruder2)}${metric('Швидкість', value('workingSpeed'), 'м/хв', info.sources?.workingSpeed)}${thread ? '' : metric('SIKORA · жила', value('sikoraWire'), 'мм', info.sources?.sikoraWire) + metric('SIKORA · ізоляція', value('sikoraOuter'), 'мм', info.sources?.sikoraOuter)}${metric('На екрані', esc(screen))}</div>
       ${drum.marking ? '<p class="player-dye">Маркування: увімкни принтер. Швидкість не більше 150 м/хв.</p>' : ''}
       ${!thread && dye?.valid ? `<p class="player-dye">Барвник: №1 — ${esc(dye.first)} · №2 — ${esc(dye.second)}</p>` : ''}
+      ${r.firstLead ? changeButton(r.firstLead, r.length, state.rules.bath, 'player') : ''}
       ${state.dyeSlots.some(Boolean) && currentSteps.length ? `<div class="dye-cues"><b>На цей барабан</b>${currentSteps.map(step => `<p>${esc(description(step, false))}.</p>`).join('')}${nextSteps.some(step => step.kind === 'load' || r.events.some(event => event.extruder === step.extruder)) ? `<b>Підготувати далі</b>${nextSteps.filter(step => step.kind === 'load' || r.events.some(event => event.extruder === step.extruder)).map(step => `<p>${esc(description(step, true))}.</p>`).join('')}` : ''}<small>Який відсік зараз подає барвник, потрібно перевірити на установці.</small></div>` : ''}
       ${r.errors.length ? `<p class="error">${r.errors.map(esc).join(' · ')}</p>` : ''}
       ${r.coiling && !r.errors.length ? `<p class="player-dye">Бухтовка: ${fmt(r.production.coils)} × ${fmt(r.production.size)} м · додатково ${fmt(r.production.waste)} м</p>` : ''}
@@ -448,6 +463,7 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
     const button = event.target.closest('[data-player]');
     if (!button || button.disabled) return;
     const index = state.drums.findIndex(drum => drum.id === playerId);
+    if (button.dataset.player === 'first-change' && index >= 0) return editFirstChange(index);
     if (button.dataset.player === 'control' && index >= 0) {
       const drum = state.drums[index];
       openControl(drum, setup(drum), numbering.get(drum.id), nextDrum(index));
@@ -591,6 +607,7 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
     const drum = state.drums.find(d => d.id === card.dataset.drum);
     drum[field] = field === 'section' ? Number(event.target.value) : field === 'coiling' ? event.target.value === 'true' : event.target.value;
     if (field === 'breakdowns') delete drum.joints;
+    if (['cableId', 'section', 'coreClass', 'color', 'mode'].includes(field)) delete drum.colorRun;
     if (field === 'color' && drum.color !== 'black') delete drum.coreNumber;
     if (field === 'coreClass') { if (coreClass(event.target.value)) drum.coreClass = coreClass(event.target.value); else delete drum.coreClass; }
     if (field === 'mode' && !['single', 'dual'].includes(drum.mode)) delete drum.mode;
@@ -612,6 +629,7 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
     const button = event.target.closest('[data-action]'); if (!button || button.disabled) return;
     const i = state.drums.findIndex(d => d.id === button.closest('[data-drum]').dataset.drum);
     if (i < 0) return;
+    if (button.dataset.action === 'first-change') return editFirstChange(i);
     if (button.dataset.action === 'control') {
       const drum = state.drums[i];
       openControl(drum, setup(drum), numbering.get(drum.id), nextDrum(i));

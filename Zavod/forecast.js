@@ -1,9 +1,9 @@
 import { RECIPES } from './data.js?v=59';
-import { DEFAULT_RULES, firstSpeed, secondSpeed } from './core.js?v=59';
+import { DEFAULT_RULES, firstSpeed, secondSpeed } from './core.js?v=60';
 import { CATALOG_OPTIONS } from './catalog-options.js?v=59';
 import { ALL_CARDS, SOURCE_ANNOTATIONS } from './reference-data.js?v=59';
 import { operatingRecords } from './pv3-modes.js?v=59';
-import { estimateColorLead2 } from './color-lead.js?v=59';
+import { estimateColorLead1, estimateColorLead2 } from './color-lead.js?v=60';
 
 const HANDWRITTEN = {
   'pvs-380': ['pvs-shvvp'], 'vvg-066': ['vvg'], 'vvg-p-066': ['vvgng-p'],
@@ -608,21 +608,14 @@ export function forecastFor(card, row, practicalRecords = RECIPES, options = {})
     setEstimate(key, rpmEstimate(key, anchorsFor(key), matchingRecords, related, row, targetArea, result.workingSpeed,
       result.extruder1, positive(result.rpmSpeedBasis.extruder1), result.fieldMethods.extruder1 === 'measured-value'));
   }
-  for (const key of ['colorLead1', 'colorLead2']) {
-    if (key === 'colorLead2' && mode === 'single') continue;
-    const anchors = anchorsFor(key), direct = interpolate(anchors, row.section, key), anchor = nearest(anchors, row.section);
-    if (key === 'colorLead2') {
-      const operator = estimateColorLead2({ conductorClass: card.conductorClass, section: row.section, mode, coreKind: card.coreKind,
-        practicalLead: direct?.method === 'measured-value' ? direct.value : null });
-      result.colorLead2Model = operator;
-      if (operator.value !== null) {
-        setEstimate(key, { value: operator.value, method: operator.method, confidence: operator.confidence,
-          used: direct?.method === 'measured-value' ? direct.used : [] });
-        continue;
-      }
-    }
-    setEstimate(key, direct ?? (anchor ? { value: valueFor(anchor, key), used: [anchor], method: 'measured-lead', confidence: 'low' }
-      : { value: key === 'colorLead1' ? DEFAULT_RULES.lead1 : DEFAULT_RULES.lead2, used: [], method: 'default-lead', confidence: 'low' }));
+  if (mode !== 'single') {
+    const key = 'colorLead2', anchors = anchorsFor(key), direct = interpolate(anchors, row.section, key), anchor = nearest(anchors, row.section);
+    const operator = estimateColorLead2({ conductorClass: card.conductorClass, section: row.section, mode, coreKind: card.coreKind,
+      practicalLead: direct?.method === 'measured-value' ? direct.value : null });
+    result.colorLead2Model = operator;
+    setEstimate(key, operator.value !== null ? { ...operator, used: direct?.method === 'measured-value' ? direct.used : [] }
+      : direct ?? (anchor ? { value: valueFor(anchor, key), used: [anchor], method: 'measured-lead', confidence: 'low' }
+        : { value: DEFAULT_RULES.lead2, used: [], method: 'default-lead', confidence: 'low' }));
   }
   result.modelWorkingSpeed = result.workingSpeed;
   if (positive(options.workingSpeed) && positive(result.workingSpeed)) {
@@ -640,6 +633,9 @@ export function forecastFor(card, row, practicalRecords = RECIPES, options = {})
       }
     }
   }
+  const firstLead = anchorsFor('colorLead1').find(record => record.section === row.section);
+  setEstimate('colorLead1', { ...estimateColorLead1({ speed: result.rpmSpeedBasis.extruder1, rpm: result.extruder1,
+    practicalLead: firstLead?.colorLead1 }), used: firstLead ? [firstLead] : [] });
   const bases = Object.values(result.rpmSpeedBasis);
   result.rpmWorkingSpeed = bases.length && bases.every(basis => positive(basis) && basis === bases[0]) ? bases[0] : null;
   result.anchors = [...allUsed.values()].sort((a, b) => a.section - b.section).map(record => ({ section: record.section, source: record.source,

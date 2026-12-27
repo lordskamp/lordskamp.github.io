@@ -1,5 +1,6 @@
-import { number, positive, firstSpeed, secondSpeed } from './core.js?v=59';
+import { number, positive, firstSpeed, secondSpeed } from './core.js?v=60';
 import { speedRpm } from './rpm.js?v=59';
+import { withFirstColorLead } from './color-lead.js?v=60';
 
 export const SPEED_STORAGE = 'zavod-working-speeds-v1';
 
@@ -20,10 +21,10 @@ export function retainWorkingSpeed(info, target) {
   if (!speed) return info;
   const result = speedSetup(info, speed);
   if (!result.error) return result.info;
-  return { ...info, effective: { ...info.effective, workingSpeed: speed, extruder1: null, extruder2: null },
+  return withFirstColorLead({ ...info, effective: { ...info.effective, workingSpeed: speed, extruder1: null, extruder2: null },
     sources: { ...info.sources, workingSpeed: 'manual', extruder1: null, extruder2: null },
     stages: { first: firstSpeed(speed), second: secondSpeed(speed), working: speed, source: 'manual' },
-    speedWarning: 'Для цієї швидкості бракує даних про оберти.' };
+    speedWarning: 'Для цієї швидкості бракує даних про оберти.' });
 }
 
 /** Always take an unmodified setup; never scale a previous local adjustment. */
@@ -40,12 +41,12 @@ export function speedSetup(info, target) {
   if (thread && baseSpeed === null) return { info, error: 'Для перерахунку джгута потрібна швидкість, за якої записані ці оберти. Додай її в адмінський замір.' };
   const rpm = speedRpm({ mode: info.mode, ...info.effective, maxSpeed: baseSpeed }, speed);
   if (rpm.first === null) return { info, error: rpm.message };
-  return { error: null, info: { ...info,
+  return { error: null, info: withFirstColorLead({ ...info,
     effective: { ...info.effective, workingSpeed: speed, extruder1: rpm.first, extruder2: rpm.second },
     sources: { ...info.sources, workingSpeed: 'manual', extruder1: 'manual', extruder2: info.mode === 'dual' ? 'manual' : info.sources.extruder2 },
     stages: { first: firstSpeed(speed), second: secondSpeed(speed), working: speed, source: 'manual' },
     manualSpeed: { speed, baseSpeed },
     ...(thread ? { rpmWorkingSpeed: speed, rpmSpeedBasis: { ...info.rpmSpeedBasis, extruder1: speed } } : {}),
     rpmConflict: null,
-  } };
+  }) };
 }
