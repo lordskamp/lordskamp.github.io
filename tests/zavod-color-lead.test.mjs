@@ -15,7 +15,7 @@ test('E1 uses the successful 700 m trial from the stop, independently of the byp
   assert.equal(estimateColorLead1({ speed: 160, rpm: 67 }).value, 348);
   assert.equal(estimateColorLead1({ speed: 320, rpm: 134 }).value, 348);
   const markup = changeButton(firstColorLead({ effective: { workingSpeed: 320, extruder1: 67 } }), '8650', 150);
-  assert.match(markup, /Колір №1, м<strong>7\s?800.*\s*.*Зупинка, м<strong>8\s?500/);
+  assert.match(markup, /7\s?800<small> м.*Перемкнути №1.*8\s?500<small> м.*Зупинка/);
   assert.match(markup, /За 700 м до стопу.*Практичний замір/);
 });
 
@@ -103,4 +103,25 @@ test('residence scaling needs measured speeds and RPM plus an explicitly unchang
     assert.equal(scaleColorLead({ ...known, ...changes }).value, null);
   }
   assert.equal(scaleColorLead({ lead: 1600, speed: 300, rpm: 120 }).value, null, 'operator anchors alone are not a speed/RPM calibration');
+});
+
+test('counter readings sort by time, retain their reference point and put a stopped feed last', () => {
+  const leads = [
+    { extruder: 1, value: 0, source: 'practical' },
+    { extruder: 2, value: 1600, basis: 'end', source: 'forecast' }
+  ];
+  const markup = changeButton(leads, '15000', 150);
+  assert.match(markup, /≈<\/span>13\s?400<small> м.*Перемкнути №2.*За 1\s?600 м до кінця · Прогноз/);
+  assert.match(markup, /Перемкнути №2.*14\s?850<small> м.*Зупинка.*Перемкнути №1.*Після зупинки · Практичний замір/);
+  assert.equal((markup.match(/class="estimate-mark"/g) ?? []).length, 1);
+  assert.equal(leads[0].extruder, 1, 'rendering must not move the active pair');
+});
+
+test('a missing or out-of-range lead never looks like a usable counter reading', () => {
+  const markup = changeButton([{ extruder: 1, value: null }, { extruder: 2, value: 100, basis: 'end' }], '15000', 150);
+  assert.match(markup, /Перемкнути №1.*Бракує даних/);
+  assert.match(markup, /Перемкнути №2.*Після зупинки · звірити/);
+  assert.equal((markup.match(/class="event-row invalid"/g) ?? []).length, 2);
+  assert.doesNotMatch(markup, /14\s?900|estimate-mark/);
+  assert.match(changeButton({ extruder: 1, value: 700 }, '10', 150), /Перевір довжину/);
 });

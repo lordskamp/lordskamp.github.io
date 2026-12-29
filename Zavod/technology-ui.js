@@ -10,7 +10,7 @@ const esc = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<'
 const show = v => v == null ? '—' : typeof v === 'number' ? fmt(v, 3) : esc(v);
 const fields = { extruder1: '№1', extruder2: '№2', workingSpeed: 'м/хв', dorn: 'Дорн', matrix: 'Матриця',
   sikoraWire: 'SIKORA 1', sikoraOuter: 'SIKORA 2', colorLead1: 'Барва 1, м', colorLead2: 'Барва 2, м' };
-const table = (heads, rows) => `<table><thead><tr>${heads.map(h => '<th>' + esc(h) + '</th>').join('')}</tr></thead><tbody>${rows.map(row => '<tr>' + row.map(v => '<td>' + show(v) + '</td>').join('') + '</tr>').join('')}</tbody></table>`;
+const table = (heads, rows) => `<div class="tech-table"><table><thead><tr>${heads.map(h => '<th>' + esc(h) + '</th>').join('')}</tr></thead><tbody>${rows.map(row => '<tr>' + row.map(v => '<td>' + show(v) + '</td>').join('') + '</tr>').join('')}</tbody></table></div>`;
 const details = (title, body) => `<details><summary>${esc(title)}</summary>${body}</details>`;
 
 function panel(title, body) {
@@ -161,16 +161,16 @@ export function openControl(drum, info, journal, next, onSave) {
   const action = i => `<label>Дія №${i}<select name="action${i}"><option value="">—</option><option value="zero">Подача 0%</option><option value="switch">Зміна барвника</option><option value="off">Повністю вимкнено</option></select></label>`;
   const dialog = panel('Контроль · №' + ((journal ?? drum.name) || '—'), `<p>${esc(info.option.label)} · ${show(drum.length)} м</p>
     ${metal ? limits(info) : ''}${details('Звірити карту', comparison(info))}
-    <form class="control-form"><p>Перед пуском і після зміни позиції відміть перевірене.</p>
+    <form class="control-form"><h3>Перевірка перед пуском</h3><p class="quiet">Відміть перевірене також після зміни позиції.</p>
     <div class="tech-grid">${checks.filter((_,i) => metal || [0,2,4,7,8].includes(i)).map(c => '<label><input type="checkbox" name="check" value="' + c + '">' + c + '</label>').join('')}</div>
-    <p>Фактичні значення · невідоме залиш порожнім</p>
+    <h3>Фактичні значення</h3><p class="quiet">Невідомі значення залиш порожніми.</p>
     <div class="tech-grid"><label>Пластик<select name="material">${materialOptions(drum.material ?? info.material)}</select></label><label>Виробник / партія<input name="lot"></label>
     ${metal ? `<label>З кольору<input name="from" value="${esc(colorName(drum.color))}"></label><label>На колір<input name="to" value="${next && next.cableId !== 'thread-bundle' ? esc(colorName(next.color)) : ''}"></label>
     ${action(1)}${dual ? action(2) : ''}<label>Відлік<select name="basis"><option value="">—</option><option value="stop">До зупинки</option><option value="end">До кінця</option></select></label>` : ''}
     ${Object.entries(numeric).map(([key,label]) => `<label>${label}<input inputmode="decimal" name="${key}"></label>`).join('')}</div>
     <label>Примітка<input name="note"></label>
     <p role="status" class="tech-alert"></p><p>Лише на пристрої. Експорт у карті.</p><button class="primary">Зберегти запис</button></form>
-    <div class="tech-history"></div>`);
+    <h3>Журнал барабана</h3><div class="tech-history"></div>`);
   const form = dialog.querySelector('form'), history = dialog.querySelector('.tech-history');
   const status = form.querySelector('[role="status"]');
   function renderHistory() {
@@ -182,7 +182,7 @@ export function openControl(drum, info, journal, next, onSave) {
           ...[1,2].map(i => {
             const action = { zero: 'подача 0%', off: 'повністю вимкнено', switch: 'зміна барвника' }[r['action' + i]];
             return action && '№' + i + ' ' + action;
-          }), { stop: 'до зупинки', end: 'до кінця' }[r.basis], r.note,...r.warnings].filter(Boolean).join(' · ')) + '</p>')).join('');
+          }), { stop: 'до зупинки', end: 'до кінця' }[r.basis], r.note,...r.warnings].filter(Boolean).join(' · ')) + '</p>')).join('') || '<p class="quiet">Записів для цього барабана ще немає.</p>';
     } catch { status.textContent = 'Не вдалося прочитати локальний журнал.'; }
   }
   renderHistory();

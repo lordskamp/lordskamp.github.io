@@ -139,6 +139,103 @@ export function validateMeasurement(input, { historical = false } = {}) {
   return result;
 }
 
+// Unreviewed observations never enter the calibration table, even for old clients.
+// Safe on a freshly deployed Worker without touching existing tables.
+const reportSchema = `CREATE TABLE IF NOT EXISTS drum_reports (
+  id TEXT PRIMARY KEY, data TEXT NOT NULL CHECK(json_valid(data)), submitted_at TEXT NOT NULL,
+  bucket TEXT NOT NULL, decision TEXT, decided_at TEXT, decided_by TEXT
+)`;
+const readyDatabases = new WeakSet();
+async function ensureReports(db) {
+  if (readyDatabases.has(db)) return;
+  await db.prepare(reportSchema).run();
+  await db.batch([
+    db.prepare('CREATE INDEX IF NOT EXISTS reports_pending ON drum_reports(decision, submitted_at)'),
+    db.prepare('CREATE INDEX IF NOT EXISTS reports_bucket ON drum_reports(bucket, submitted_at)')]);
+  readyDatabases.add(db);
+}
+
+function validateReport(raw) {
+  if (typeof raw.id !== 'string' || typeof raw.optionId !== 'string' || typeof raw.note !== 'string' || raw.note.length > 500) fail(400,'Перевір дані заміру.');
+  const m = validateMeasurement(raw);
+  const option = optionFor(m.optionId);
+  if (!m.optionId || !option || m.section !== raw.section || !m.maxSpeed || !m.extruder1 ||
+      m.mode === 'unknown' || (m.mode === 'dual' && !m.extruder2) ||
+      (m.mode === 'single' && (raw.extruder2 || raw.colorLead2 != null))) {
+    fail(400, 'Перевір марку, режим, швидкість та оберти робочих шнеків.');
+  }
+  if (option.coreKind === 'thread' && (m.sikoraWire || m.sikoraOuter)) fail(400, 'Для джгута SIKORA не застосовується.');
+  if (option.coreKind !== 'thread' && m.color === 'all') fail(400, 'Вкажи колір проводу.');
+  for (const field of ['journalNumber', 'screenMetres', 'length']) {
+    if (raw[field] != null && !(Number.isSafeInteger(raw[field]) && raw[field] > 0)) fail(400, 'Перевір номер і метраж.');
+  }
+  return { measurement: m, journalNumber: raw.journalNumber ?? null, length: raw.length ?? null, screenMetres: raw.screenMetres ?? null };
+}
+
+async function submitReport(request, env) {
+  if (!request.headers.get('Origin')) fail(403, 'Відкрий сайт, щоб передати замір.');
+  const row = validateReport(await bodyJson(request));
+  const data = JSON.stringify(row), id = row.measurement.id;
+  const now = new Date(), since = new Date(now.getTime() - 3600000).toISOString();
+  // Only a rotating rate-limit key is stored, never the operator's IP.
+  const address = request.headers.get('CF-Connecting-IP') || 'local';
+  const bucket = await crypto.subtle.digest('SHA-256', encoder.encode(now.toISOString().slice(0,10) + ':' + address));
+  const key = [...new Uint8Array(bucket)].join('.');
+  const db = env.DB;
+  await ensureReports(db);
+  const inserted = await db.prepare(`INSERT INTO drum_reports(id,data,submitted_at,bucket)
+    SELECT ?,?,?,? WHERE (SELECT count(*) FROM drum_reports WHERE bucket=? AND submitted_at>=?) < 100
+    ON CONFLICT(id) DO NOTHING`).bind(id,data,now.toISOString(),key,key,since).run();
+  if (!inserted.meta.changes) {
+    const prior = await db.prepare('SELECT data FROM drum_reports WHERE id=?').bind(id).first();
+    if (!prior) fail(429, 'Забагато запитів. Спробуй пізніше.');
+    if (prior.data !== data) fail(409, 'Цей замір уже надіслано з іншими значеннями.');
+  }
+  return { received: true, id };
+}
+
+async function reviewReports(request, env, user) {
+  const db = env.DB;
+  await ensureReports(db);
+  if (request.method === 'GET') {
+    const { results } = await db.prepare(`SELECT data,submitted_at FROM drum_reports WHERE decision IS NULL
+      ORDER BY submitted_at,id LIMIT 50`).all();
+    const { count } = await db.prepare('SELECT COUNT(*) AS count FROM drum_reports WHERE decision IS NULL').first();
+    return { count, reports: results.map(r => ({...JSON.parse(r.data), submittedAt:r.submitted_at})) };
+  }
+  const { id, decision } = await bodyJson(request);
+  if (!['approve','reject'].includes(decision) || typeof id !== 'string') fail(400, 'Перевір дію.');
+  const report = await db.prepare('SELECT * FROM drum_reports WHERE id=?').bind(id).first();
+  if (!report) fail(404, 'Запис не знайдено.');
+  if (report.decision && report.decision !== decision) fail(409, 'Цей запис уже розглянуто.');
+  if (report.decision) return { id, decision };
+  const time = new Date().toISOString(), reviewer = String(user.id);
+  const statements = [];
+  if (decision === 'approve') {
+    const {measurement: raw, journalNumber, length, screenMetres} = JSON.parse(report.data);
+    const m = validateMeasurement(raw);
+    m.note = ['Перевірений замір із барабана' + (journalNumber ? ' №' + journalNumber : ''),
+      length && length + ' м', screenMetres && 'на екрані ' + screenMetres + ' м', m.note].filter(Boolean).join(' · ');
+    const recipeId = recipeIdFor(m.baseId,m.color,m.optionId,m.mode,m.finalDiameter);
+    const recipe = { ...m, id:recipeId, measurementId:id, color:'all', createdAt:time, origin:'measurement',
+      source:RECIPES.find(x => x.id === m.baseId).source, notes:[m.note], uncertain:[] };
+    // All three writes share a transaction and the same pending guard. A retry
+    // cannot reapply a stale report, even after another review or a deletion.
+    statements.push(db.prepare(`INSERT INTO measurements(id,base_id,color,data,created_at,created_by)
+      SELECT ?,?,?,?,?,? FROM drum_reports WHERE id=? AND decision IS NULL`)
+      .bind(id,m.baseId,m.color,JSON.stringify(m),time,reviewer,id),
+    db.prepare(`INSERT INTO recipes(id,base_id,color,data,revision,updated_at)
+      SELECT ?,?,'all',?,1,? FROM drum_reports WHERE id=? AND decision IS NULL
+      ON CONFLICT(id) DO UPDATE SET data=excluded.data, revision=recipes.revision+1, updated_at=excluded.updated_at, retired_at=NULL`)
+      .bind(recipeId,m.baseId,JSON.stringify(recipe),time,id));
+  }
+  statements.push(db.prepare('UPDATE drum_reports SET decision=?,decided_at=?,decided_by=? WHERE id=? AND decision IS NULL')
+    .bind(decision,time,reviewer,id));
+  const writes = await db.batch(statements);
+  if (!writes.at(-1).meta.changes) fail(409, 'Запис уже розглянуто. Онови журнал.');
+  return { id, decision };
+}
+
 function unpack(row) { return { ...JSON.parse(row.data), id: row.id, revision: row.revision, updatedAt: row.updated_at }; }
 
 async function deleteMeasurement(id, env, user) {
@@ -379,6 +476,7 @@ export async function processPhotoBatches(env, now = new Date()) {
 
 export async function handleRequest(request, env) {
   const path = new URL(request.url).pathname.replace(/\/$/, '') || '/';
+  if (request.method === 'POST' && path === '/reports') return submitReport(request, env);
   if (request.method === 'GET' && path === '/catalog') {
     const [{ results }, { results: measured }] = await Promise.all([
       env.DB.prepare('SELECT * FROM recipes ORDER BY base_id, color').all(),
@@ -512,6 +610,7 @@ export async function handleRequest(request, env) {
   }
   if (!path.startsWith('/admin/')) fail(404, 'Сторінку не знайдено.');
   const user = await admin(request, env);
+  if (path === '/admin/reports' && ['GET','POST'].includes(request.method)) return reviewReports(request, env, user);
   if (request.method === 'POST' && path === '/admin/auth') return { ok: true, username: user.username || env.OWNER_USERNAME };
   if (request.method === 'POST' && path === '/admin/photo-webhook') {
     const secret = await webhookSecret(env);

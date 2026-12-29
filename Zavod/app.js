@@ -1,8 +1,9 @@
-import { openTechnology, download, comparison } from './technology-ui.js?v=62';
-import { initPhotoImport } from './photo-ui.js?v=62';
+import { initReports } from './reports.js?v=64';
+import { openTechnology, download, comparison } from './technology-ui.js?v=63';
+import { initPhotoImport } from './photo-ui.js?v=63';
 import { CATALOG_CABLES as CABLES, CATALOG_BASES as RECIPES, optionFor, selectionFor, baseFor, recipeIdFor } from './catalog-base.js?v=61';
 import { COLORS, DEFAULT_RULES, number, fmt, colorName } from './core.js?v=61';
-import { createPlannerUI, restorePlanner } from './plan-ui.js?v=62';
+import { createPlannerUI, restorePlanner } from './plan-ui.js?v=64';
 import { drumStatus } from './planner.js?v=61';
 import { initTelegram, haptic, openSource, setBackHandler } from './telegram.js?v=59';
 import { FIELDS, catalogArchive, cachedCatalog, loadCatalog, api } from './store.js?v=62';
@@ -14,7 +15,7 @@ import { SPEED_STORAGE, speedKey, speedLimit, speedSetup, retainWorkingSpeed } f
 import { applyMarkingSpeed } from './marking.js?v=62';
 import { modeFor } from './pv3-modes.js?v=59';
 import { leadBasis } from './color-lead.js?v=62';
-import { setupLeads, changeButton, editColorRun, colorSources } from './color-change-ui.js?v=62';
+import { setupLeads, changeButton, editColorRun, colorSources } from './color-change-ui.js?v=63';
 import { materialOf, materialOptions } from './materials.js?v=61';
 
 const $ = id => document.getElementById(id);
@@ -79,27 +80,52 @@ const display = value => typeof value === 'string' && number(value) === null ? e
 const persist = () => { if (!write(STORAGE, state)) toast('План не зберігся на пристрої. Скопіюй його перед закриттям.'); };
 function toast(message) { $('toast').textContent = message; $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, 4500); }
 initSplicePlanner({ toast, initialDraft: read(STORAGE)?.splicePlan });
-const planner = createPlannerUI({ state, getSetup: localSetup, persist, toast, haptic, onCableInfo: drum => {
+const reports = initReports({ toast, esc, productLabel, date, syncCatalog, showJournal, read, write });
+const planner = createPlannerUI({ onCompleted: reports.open, state, getSetup: localSetup, persist, toast, haptic, onCableInfo: drum => {
   state.cableId = drum.cableId; state.section = drum.section; state.color = drum.color;
   planDrum = { ...drum, mode: planner.setup(drum).mode };
   if (isThread(drum.cableId)) state.finalDiameter = String(drum.finalDiameter ?? '');
   setupFromPlan = true; setupPlanMarking = drum.marking === true; persist(); renderSelectors(); showView('setup');
 } });
 
+function syncBackHandler() {
+  const modal = document.querySelector('dialog[open]');
+  if (modal) setBackHandler(() => modal.close());
+  else if (view === 'setup') setBackHandler(setupFromPlan ? () => showView('plan') : null);
+  else setBackHandler(() => {
+    if (view === 'plan' && planner.backToDrum()) return;
+    showView('setup');
+  });
+}
+const dialogObserver = new window.MutationObserver(syncBackHandler);
+for (const dialog of document.querySelectorAll('dialog')) dialogObserver.observe(dialog, { attributeFilter: ['open'] });
+
+const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
+function applyTheme() {
+  const root = document.documentElement;
+  root.dataset.systemTheme = systemTheme.matches ? 'dark' : 'light';
+  document.querySelector('meta[name="theme-color"]').content = window.getComputedStyle(root).getPropertyValue('--paper').trim();
+}
+systemTheme.addEventListener('change', applyTheme);
+new window.MutationObserver(applyTheme).observe(document.documentElement, { attributeFilter: ['data-telegram-theme'] });
+applyTheme();
+
 function showView(next) {
   if (next === 'table' && view === 'setup') $('table-filter').value = state.cableId;
   const adminSetup = next === 'admin' ? setup() : null;
   view = next;
   if (next !== 'setup') { planDrum = null; setupFromPlan = false; setupPlanMarking = false; }
-  $('return-to-plan').hidden = next !== 'setup' || !setupFromPlan;
   for (const name of ['setup', 'plan', 'table', 'admin']) $('view-' + name).hidden = next !== name;
   document.querySelectorAll('[data-view]').forEach(button => button.toggleAttribute('data-active', button.dataset.view === next));
-  setBackHandler(next === 'setup' ? setupFromPlan ? () => showView('plan') : null : () => showView('setup'));
+  syncBackHandler();
   if (next === 'setup') renderSetup();
   if (next === 'plan') { planner.syncSelection(); renderPlan(); }
   if (next === 'table') renderTable();
   if (next === 'admin') void enterAdmin(adminSetup);
   window.scrollTo({ top: 0, behavior: 'instant' });
+  const heading = $('view-' + next).querySelector('h1');
+  heading.tabIndex = -1;
+  heading.focus({ preventScroll: true });
   haptic();
 }
 function renderSelectors() {
@@ -111,41 +137,87 @@ function renderSelectors() {
   $('thread-final-diameter').value = state.finalDiameter;
   $('color').innerHTML = colorOptions(state.color);
 }
+const shortSource = { practical: 'Замір', reference: 'Карта', manual: 'Вручну', forecast: 'Прогноз', rule: 'Завдання' };
+
 function renderSetup() {
   const info = setup(), r = recipe(), thread = isThread(state.cableId);
+  const single = info.mode === 'single';
   renderColorChange(info);
-  delete document.documentElement.dataset.wireColor;
-  const predicted = key => info.sources[key] === 'forecast' || key !== 'workingSpeed' && info.sources[key] === 'manual';
-  const value = key => `<strong title="${esc(VALUE_LABELS[info.sources[key]] ?? '')}">${predicted(key) && info.effective[key] != null ? '<span class="estimate-mark" aria-label="Орієнтовно">≈</span>' : ''}${display(info.effective[key])}</strong>`;
-  const rpmValue = key => {
-    const basis = number(info.forecast.rpmSpeedBasis?.[key]);
-    const atSpeed = (label, speed) => info.manualSpeed && speed && speed !== info.effective.workingSpeed
-      ? label + ' · ' + fmt(speed) + ' м/хв' : label;
-    const values = [[atSpeed('Замір', info.stored.fieldSources?.[key]?.speed ?? info.practical.workingSpeed), info.practical[key]],
-      [atSpeed('Прогноз', basis), info.forecast[key]], [atSpeed('Карта', info.reference.workingSpeed), info.reference[key]]];
-    const mismatch = !info.manualSpeed && info.forecast[key] != null && (!basis || basis !== number(info.effective.workingSpeed));
-    return `${value(key)}<small class="rpm-source">${info.effective[key] == null ? key === 'extruder1' ? 'Працює · немає даних' : 'Немає значення' : info.sources[key] === 'manual' ? 'За твоєю швидкістю' : esc(VALUE_LABELS[info.sources[key]] ?? '')}</small><div class="rpm-alternatives">${values.map(([label, v]) => `<div><span>${label}</span><b>${v == null ? '—' : display(v)}</b></div>`).join('')}</div>${mismatch ? `<small class="rpm-basis-warning">${basis ? 'Прогноз для іншої швидкості.' : 'Швидкість заміру невідома.'}</small>` : info.sources[key] === 'forecast' && info.forecast.fieldConfidence?.[key] === 'low' ? '<small class="rpm-basis-warning">Мало даних — перевір на лінії.</small>' : ''}`;
+  const label = $('cable').selectedOptions[0]?.textContent ?? '';
+  $('cable').title = label;
+  $('cable').closest('label').classList.toggle('wide', label.length > 10);
+  const value = key => {
+    const v = info.effective[key];
+    const predicted = info.sources[key] === 'forecast' || key !== 'workingSpeed' && info.sources[key] === 'manual';
+    const text = display(v);
+    return `<strong class="readout${text.length > 4 ? ' long' : ''}">${predicted && v != null ? '<span class="estimate-mark" aria-label="Орієнтовно">≈</span>' : ''}${text}</strong>`;
   };
-  const speeds = info.stages;
-  $('values').innerHTML = `<section class="production"><h1>Оберти шнека <span>об/хв</span></h1>
-    <div class="pair extruders"><div class="extruder"><span>№1</span>${rpmValue('extruder1')}</div><button type="button" id="toggle-extruder-2" class="extruder extruder-toggle ${info.mode === 'single' ? 'is-off' : ''}" aria-pressed="${info.mode !== 'single'}" aria-label="${info.mode === 'single' ? 'Увімкнути' : 'Вимкнути'} екструдер №2" ${planLocked() ? 'disabled' : thread ? 'disabled title="Для джгута підтверджено один екструдер"' : ''}><span>№2</span>${info.mode === 'single' ? '<strong class="off">Вимкнено</strong>' : rpmValue('extruder2')}<small class="toggle-hint">${planLocked() ? 'За завданням' : thread ? 'Для джгута' : info.mode === 'single' ? 'Натисни, щоб увімкнути' : 'Натисни, щоб вимкнути'}</small></button></div>
-    ${thread && info.effective.extruder1 == null ? '<p class="rpm-help">Вкажи діаметр із завдання</p>' : ''}</section>
-    <section class="card setup-geometry">
-      ${thread ? '' : `<div class="readings"><div class="pair"><div><span>SIKORA · жила, мм</span>${value('sikoraWire')}</div><div><span>SIKORA · ізоляція, мм</span>${value('sikoraOuter')}</div></div></div>`}
-      <div class="tool-row"><div><img src="./DORN.svg" alt=""><span>Дорн, мм${info.card.profile ? " · PDF" : ""}</span><div class="tool-values">${value('dorn')}</div></div><div><img src="./MATRIX.svg" alt=""><span>Матриця, мм${info.card.profile ? " · PDF" : ""}</span><div class="tool-values">${value('matrix')}</div></div></div>
+  const source = key => info.effective[key] == null ? 'Немає даних'
+    : info.sources[key] === 'manual' && key !== 'workingSpeed' ? 'Перерахунок'
+    : shortSource[info.sources[key]] ?? 'Уточнити';
+  const warnings = new Set(info.warnings ?? []);
+  if (info.speedWarning) warnings.add(info.speedWarning);
+  if (thread && info.effective.extruder1 == null) warnings.add('Вкажи діаметр із завдання.');
+  if (setupFromPlan && setupPlanMarking) warnings.add('Маркування · увімкни принтер. Швидкість до 150 м/хв.');
+  if (info.sources.workingSpeed === 'forecast' && !info.materialLimit) warnings.add('Прогноз швидкості — перевір на лінії.');
+  for (const key of single ? ['extruder1'] : ['extruder1', 'extruder2']) {
+    const basis = number(info.forecast.rpmSpeedBasis?.[key]);
+    if (!info.manualSpeed && info.forecast[key] != null && (!basis || basis !== number(info.effective.workingSpeed))) {
+      warnings.add(`№${key.at(-1)} · ${basis ? 'прогноз для іншої швидкості, ' + fmt(basis) + ' м/хв.' : 'швидкість заміру невідома.'}`);
+    } else if (info.sources[key] === 'forecast' && info.forecast.fieldConfidence?.[key] === 'low') {
+      warnings.add(`№${key.at(-1)} · мало даних для прогнозу. Перевір на лінії.`);
+    }
+  }
+  const rpm = n => {
+    const key = 'extruder' + n, off = n === 2 && single;
+    return `<button type="button" class="instrument" data-dialog="source-details" aria-haspopup="dialog">
+      <span>Шнек №${n} <small>об/хв</small></span>
+      ${off ? '<strong class="readout off">—</strong>' : value(key)}
+      <small>${off ? 'Вимкнено' : source(key)}</small>
+    </button>`;
+  };
+  const dimension = (key, title) => {
+    const pdf = info.card.profile && ['dorn','matrix'].includes(key);
+    return `<div><span>${title} <small>мм${pdf ? ' · PDF' : ''}</small></span>${value(key)}</div>`;
+  };
+  const mode = thread ? 'Для джгута' : planLocked() ? 'За завданням' : '';
+  const context = planDrum && !thread ? `<span class="wire-label"><i class="color-dot" data-color="${esc(planDrum.color)}" style="--swatch:${COLORS.find(c => c.id === planDrum.color)?.hex}" aria-hidden="true"></i>${esc(colorName(planDrum.color))}</span>` : '';
+  $('values').innerHTML = `
+    <div class="instrument-bar">
+      <button type="button" id="toggle-extruder-2" class="extruder-toggle" aria-pressed="${!single}"
+        aria-label="${single ? 'Увімкнути' : 'Вимкнути'} екструдер №2" ${mode ? 'disabled' : ''}>
+        <i aria-hidden="true"></i> №2 · ${single ? 'Вимкнено' : 'Увімкнено'}${mode ? `<small>${mode}</small>` : ''}
+      </button>
+      ${context}<button type="button" class="text-action" data-dialog="source-details" aria-haspopup="dialog">Деталі</button>
+    </div>
+    <div class="production">
+      ${rpm(1)}${thread ? '' : rpm(2)}
+      <button type="button" class="instrument" id="edit-working-speed" aria-label="Змінити робочу швидкість, ${fmt(info.stages.working)} м/хв" aria-haspopup="dialog">
+        <span>Робоча <small>м/хв</small></span>${value('workingSpeed')}
+        <small>${source('workingSpeed')}<u>Змінити</u></small>
+      </button>
+    </div>
+    <div class="speed-stages"><span>Запуск <b>${fmt(info.stages.first)}</b> м/хв</span><span>Проміжна <b>${fmt(info.stages.second)}</b> м/хв</span></div>
+    <section class="setup-geometry" aria-label="Розміри в міліметрах">
+      ${thread ? '' : dimension('sikoraWire','SIKORA · жила') + dimension('sikoraOuter','SIKORA · ізоляція')}
+      ${dimension('dorn','Дорн')}${dimension('matrix','Матриця')}
     </section>
-    <section class="card speeds"><h2>Швидкість <small>м/хв</small></h2><div class="speed-stages"><div><span>Запуск</span><strong>${fmt(speeds.first)}</strong></div><div><span>Проміжна</span><strong>${fmt(speeds.second)}</strong></div><div><span>Робоча</span><button type="button" id="edit-working-speed" class="speed-edit" aria-label="Змінити робочу швидкість"><strong>${predicted('workingSpeed') ? '<span class="estimate-mark">≈</span>' : ''}${fmt(speeds.working)}</strong><span aria-hidden="true">✎</span></button></div></div>${info.sources.workingSpeed === 'forecast' && !info.materialLimit ? '<small class="rpm-basis-warning speed-warning">Прогноз швидкості — перевір на лінії.</small>' : ''}</section>
-    ${setupFromPlan && setupPlanMarking ? '<p class="notice">Маркування: увімкни принтер. Швидкість не більше 150 м/хв.</p>' : ''}
-    ${info.speedWarning ? `<p class="notice">${esc(info.speedWarning)}</p>` : ''}`;
-  const comparisons = ['extruder1', ...(info.mode === 'dual' ? ['extruder2'] : []), ...(thread ? [] : ['sikoraWire', 'sikoraOuter']), 'dorn', 'matrix', 'workingSpeed'].map(key => {
-    const label = FIELDS.find(([field]) => field === (key === 'workingSpeed' ? 'maxSpeed' : key))?.[1];
-    return `<div><dt>${esc(label)}</dt><dd>${metricValues(info, key).filter(item => item.value != null).map(item => `${esc(item.label)}: <b>${display(item.value)}</b>`).join(' · ')}</dd></div>`;
+    ${warnings.size ? `<div class="notices">${[...warnings].map(w => `<p>${esc(w)}</p>`).join('')}</div>` : ''}`;
+  const comparisons = ['extruder1', ...(single ? [] : ['extruder2']), ...(thread ? [] : ['sikoraWire', 'sikoraOuter']), 'dorn', 'matrix', 'workingSpeed'].map(key => {
+    const title = FIELDS.find(([field]) => field === (key === 'workingSpeed' ? 'maxSpeed' : key))?.[1];
+    const values = key.startsWith('extruder') ? [
+      ['Замір', info.practical[key], info.stored.fieldSources?.[key]?.speed ?? info.practical.workingSpeed],
+      ['Прогноз', info.forecast[key], info.forecast.rpmSpeedBasis?.[key]],
+      ['Карта', info.reference[key], info.reference.workingSpeed],
+    ].map(([label, value, speed]) => `${label}${speed ? ' · ' + fmt(speed) + ' м/хв' : ''} <b>${display(value)}</b>`)
+      : metricValues(info, key).filter(item => item.value != null).map(item => `${esc(item.label)} <b>${display(item.value)}</b>`);
+    return `<div><dt>${esc(title)}</dt><dd>${values.join('<br>') || '—'}</dd></div>`;
   }).join('');
   const colorLead = thread ? '' : colorSources(info);
   $('source-content').innerHTML = `<p>≈ — розраховане значення. ${thread ? 'Один екструдер, без барвника.' : ''}</p><dl class="setup-comparisons">${comparisons}</dl>${colorLead}${sourceContent(r, info)}`;
-  $('tech-open').textContent = info.warnings?.length ? 'Звірити · ' + info.warnings.length : 'Карта';
-  $('tech-open').classList.toggle('tech-alert', Boolean(info.warnings?.length));
-  $('source-details').querySelector('summary').textContent = 'Джерела';
+  $('open-plan').hidden = Boolean(planDrum);
+  $('plan-control').hidden = !planDrum;
+  $('return-to-plan').hidden = !planDrum;
 }
 function renderColorChange(info) {
   const field = $('color-length');
@@ -153,7 +225,9 @@ function renderColorChange(info) {
   const planned = index >= 0 ? planner.result(state.drums[index], index, info) : null;
   currentLead = isThread(state.cableId) ? [] : planned ? planned.leads : setupLeads(info);
   $('material').innerHTML = materialOptions(info.material);
+  $('material').options[0].textContent = 'Не задано';
   $('material').disabled = Boolean(planned && drumStatus(state.drums[index]) !== 'queued');
+  $('first-change').hidden = !currentLead.length;
   $('length-label').hidden = !currentLead.length;
   $('color-point').hidden = !currentLead.length;
   field.readOnly = Boolean(planned);
@@ -161,6 +235,8 @@ function renderColorChange(info) {
   renderColorPoint();
 }
 function renderColorPoint() {
+  const length = $('color-length');
+  length.setAttribute('aria-invalid', String(Boolean(length.value.trim()) && (!Number.isSafeInteger(number(length.value)) || number(length.value) <= state.rules.bath)));
   $('color-point').innerHTML = currentLead.length ? changeButton(currentLead, $('color-length').value, state.rules.bath) : '';
 }
 $('material').addEventListener('change', event => {
@@ -177,8 +253,8 @@ $('color-length').addEventListener('input', event => {
   state.colorLength = event.target.value;
   renderColorPoint(); persist();
 });
-$('color-point').addEventListener('click', () => {
-  if (currentLead.length) editColorRun(currentLead, $('color-length').value, state.rules.bath, setupPlanMarking);
+$('color-point').addEventListener('click', event => {
+  if (event.target.closest('[data-setup="first-change"]') && currentLead.length) editColorRun(currentLead, $('color-length').value, state.rules.bath, setupPlanMarking);
 });
 function checkSpeed(value) {
   if (setupPlanMarking && number(value) > 150) return { error: 'З маркуванням максимум 150 м/хв.' };
@@ -210,6 +286,7 @@ function saveWorkingSpeed(reset = false) {
   else localSpeeds[speedEditContext.key] = speed;
   const saved = write(SPEED_STORAGE, localSpeeds);
   $('working-speed-dialog').close(); renderSetup();
+  $('edit-working-speed').focus({ preventScroll: true });
   if (view === 'plan') renderPlan();
   toast(saved ? reset ? 'Початкову швидкість повернуто' : 'Швидкість та оберти перераховано' : 'Швидкість застосовано. Не вдалося зберегти її на пристрої.');
   haptic();
@@ -292,6 +369,8 @@ function showLocalCatalog() {
 async function syncCatalog(notify = false) {
   if (syncing) return catalogRequest.then(() => true, () => false);
   syncing = true;
+  $('refresh-table').disabled = true;
+  $('table-status').textContent = 'Оновлюю таблицю…';
   try {
     catalogRequest = loadCatalog(); catalog = await catalogRequest;
     $('connection').textContent = 'Спільна таблиця · оновлено ' + new Date().toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' });
@@ -303,6 +382,7 @@ async function syncCatalog(notify = false) {
     if (notify) toast('Немає зв’язку. Показано збережені значення.');
     return false;
   } finally {
+    $('refresh-table').disabled = false;
     syncing = false; renderSetup(); if (view === 'table') renderTable(); if (view === 'plan') renderPlan(); if (formReady) updateMeasurementHints();
   }
 }
@@ -364,6 +444,7 @@ async function enterAdmin(initial = setup()) {
   try {
     const auth = await api('/admin/auth', { method: 'POST', admin: true });
     authorized = true; $('admin-gate').hidden = true; $('admin-content').hidden = false; $('admin-who').textContent = '@' + auth.username;
+    void reports.refresh();
     await syncCatalog();
     if (view === 'admin' && prepared === 'new' && initialForm === JSON.stringify(formValues())) newMeasurement(setupFor(initial.option.id, initial.row.section, catalog, initial.color,
       { mode: initial.mode, allowColorOverride: true, material: initial.material, finalDiameter: initial.finalDiameter }));
@@ -575,12 +656,12 @@ async function saveMeasurement(event) {
 async function showJournal(more = false) {
   $('measurement-form').hidden = true; $('journal').hidden = false;
   $('new-measurement').setAttribute('aria-pressed', 'false'); $('show-journal').setAttribute('aria-pressed', 'true');
-  if (!more) { journal = []; $('journal-list').textContent = 'Завантажую…'; }
+  if (!more) { void reports.refresh(); journal = []; $('journal-list').textContent = 'Завантажую…'; }
   $('more-journal').disabled = true;
   try {
     const result = await api('/admin/measurements' + (more && nextJournal ? '?before=' + encodeURIComponent(nextJournal) : ''), { admin: true });
     journal.push(...result.measurements); nextJournal = result.next;
-    $('journal-list').innerHTML = journal.length ? journal.map(row => `<article class="card journal-entry"><h2>${esc(productLabel(row.optionId || row.cableId, row.section, row.finalDiameter))}${row.color === 'all' ? '' : ' · ' + esc(colorLabel(row.color))}</h2><p class="quiet">${esc(date(row.createdAt))} · ${row.mode === 'dual' ? '№1 + №2' : row.mode === 'single' ? '№1' : 'Режим не вказано'}</p>${row.note ? `<p>${esc(row.note)}</p>` : ''}<details><summary>Значення</summary>${numbersList(row)}</details><div class="journal-actions"><button class="back" type="button" data-reuse="${esc(row.id)}">Взяти за основу →</button><button class="back delete-measurement" type="button" data-delete-measurement="${esc(row.id)}">Видалити</button></div></article>`).join('') : '<p class="card">Поки немає замірів. Натисни «Новий замір».</p>';
+    $('journal-list').innerHTML = journal.length ? journal.map(row => `<article class="card journal-entry"><h2>${esc(productLabel(row.optionId || row.cableId, row.section, row.finalDiameter))}${row.color === 'all' ? '' : ' · ' + esc(colorLabel(row.color))}</h2><p class="quiet">${esc(date(row.createdAt))} · ${row.mode === 'dual' ? '№1 + №2' : row.mode === 'single' ? '№1' : 'Режим не вказано'}</p>${row.note ? `<p>${esc(row.note)}</p>` : ''}<details><summary>Значення</summary>${numbersList(row)}</details><div class="journal-actions"><button class="back" type="button" data-reuse="${esc(row.id)}">Взяти за основу →</button><button class="back delete-measurement" type="button" data-delete-measurement="${esc(row.id)}">Видалити</button></div></article>`).join('') : '<p class="card">Поки немає перевірених замірів.</p>';
     $('more-journal').hidden = !nextJournal;
   } catch (error) { if (!more) $('journal-list').textContent = error.message; else toast(error.message); }
   finally { $('more-journal').disabled = false; }
@@ -623,9 +704,20 @@ function importOld() {
   $('record-dialog').showModal();
 }
 
+// Close action menus before activating a second dialog, changing views or printing.
+document.addEventListener('click', event => {
+  const action = event.target.closest('.actions-menu button:not([data-close])');
+  if (action) action.closest('dialog').close();
+}, true);
+
 document.addEventListener('click', event => {
   const target = event.target.closest('button, a'); if (!target) return;
   if (busy && (target.dataset.edit || target.dataset.reuse || target.dataset.old)) return;
+  if (target.dataset.dialog) {
+    const dialog = $(target.dataset.dialog);
+    dialog.showModal();
+    dialog.scrollTop = 0;
+  }
   if (target.dataset.view) showView(target.dataset.view);
   if (target.dataset.close) $(target.dataset.close).close();
   if (target.classList.contains('source-link')) { event.preventDefault(); openSource(target.href); }
@@ -673,6 +765,9 @@ for (const id of ['cable', 'section', 'color']) $(id).addEventListener('change',
 const photoImport = initPhotoImport({ state, planner, persist });
 $('open-plan').addEventListener('click', () => showView('plan'));
 $('return-to-plan').addEventListener('click', () => showView('plan'));
+$('plan-control').addEventListener('click', () => {
+  if (planDrum) planner.controlFor(planDrum.id, renderSetup);
+});
 $('copy-plan').addEventListener('click', () => void copyPlan()); $('print-plan').addEventListener('click', () => window.print());
 $('table-filter').innerHTML = '<option value="">Усі проводи</option>' + cableOptions(); $('table-filter').value = state.cableId;
 $('table-filter').addEventListener('change', renderTable); $('refresh-table').addEventListener('click', () => void syncCatalog(true));

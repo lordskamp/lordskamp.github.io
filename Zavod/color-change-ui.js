@@ -7,29 +7,46 @@ const $ = id => document.getElementById(id);
 const measured = lead => lead.source === 'practical' || lead.method === 'measured-value';
 const guide = lead => ['operator-anchor', 'operator-interpolation'].includes(lead.method);
 
-export function changeButton(values, length, bath, action = 'setup') {
+function leadSource(lead) {
+  if (lead.value == null) return 'Перевір пару';
+  if (measured(lead)) return 'Практичний замір';
+  if (guide(lead)) return 'За класом';
+  if (lead.method === 'default-lead') return 'Налаштування';
+  return 'Прогноз';
+}
+
+// The right-hand column always means a counter reading. The advance and its
+// origin stay with the action, even for measurements taken from the cable end.
+function eventRow({ title, at, approximate, hint, stop, warning }) {
+  const reading = at == null ? '—' : fmt(at);
+  return `<div class="event-row${stop ? ' stop' : ''}${warning ? ' invalid' : ''}"><strong class="counter${reading.length > 7 ? ' long' : ''}">${approximate && at != null ? '<span class="estimate-mark">≈</span>' : ''}${reading}<small> м</small></strong><b>${title}</b><small>${hint}</small></div>`;
+}
+
+export function changeButton(values, length, bath, action = 'setup', plan = null) {
   const leads = Array.isArray(values) ? values : [values];
-  const first = leads[0];
   const { stopAt } = firstColorPoint(length, bath, 0);
-  const badLength = String(length ?? '').trim() && stopAt === null;
-  const readings = leads.map(lead => {
+  const badLength = Boolean(String(length ?? '').trim()) && stopAt === null;
+  const rows = leads.map(lead => {
     const end = lead.basis === 'end';
-    const { at } = firstColorPoint(length, bath, lead.value, lead.basis);
-    const late = end && at !== null && at > stopAt;
-    const exact = measured(lead);
-    const source = exact ? 'Практичний замір' : guide(lead) ? 'За класом · низька впевненість'
-      : lead.method === 'default-lead' ? 'Налаштування' : 'Прогноз · низька впевненість';
-    const hint = lead.value == null ? 'Бракує даних' : stopAt !== null && at === null ? 'До початку барабана'
-      : late ? 'Після зупинки · звірити' : lead.value === 0 && !end ? 'Після зупинки'
+    const event = plan?.events.find(item => item.extruder === lead.extruder);
+    const point = firstColorPoint(length, bath, lead.value, lead.basis);
+    const late = end && point.at !== null && point.at > stopAt;
+    const at = plan ? event?.at ?? null : late ? null : point.at;
+    const after = !end && lead.value === 0;
+    const warning = lead.value == null || (stopAt != null && at == null);
+    const advance = lead.value == null ? 'Бракує даних' : late ? 'Після зупинки · звірити'
+      : stopAt !== null && at === null ? 'До початку барабана' : after ? 'Після зупинки'
       : `За ${fmt(lead.value)} м до ${end ? 'кінця' : 'стопу'}`;
-    const remaining = end && at != null && !late ? `<small>До стопу ${fmt(stopAt - at)} м</small>` : '';
-    const counter = at === null || late ? '—' : (exact ? '' : '≈') + fmt(at);
-    return `<span>Колір №${lead.extruder}, м<strong>${counter}</strong><small>${hint}</small>${remaining}<small>${lead.value == null ? 'Перевір пару' : source}</small></span>`;
-  }).join('');
-  return `<button type="button" class="color-change" data-${action}="first-change" aria-haspopup="dialog">
-    ${readings}<span>Зупинка, м<strong>${fmt(stopAt)}</strong><small>${badLength ? 'Перевір довжину' : materialOf(first.material) ?? 'Пластик —'}</small>
-    <small>${fmt(first.speed)} м/хв · Деталі</small></span>
-    <span class="sr-only">Джерела та пробний розрахунок зміни кольору</span></button>`;
+    return { title: `Перемкнути №${lead.extruder}${event ? ' · ' + event.dye.toLowerCase().replaceAll(' ', '\u00a0') : ''}`,
+      at, approximate: !measured(lead), warning, after, hint: `${advance} · ${leadSource(lead)}` };
+  });
+  rows.push({ title: 'Зупинка', at: stopAt, stop: true, warning: badLength,
+    hint: badLength ? 'Перевір довжину' : `У ванні ${fmt(bath)} м` });
+  // No length yet? Retain screw order. A zero lead is an action after the stop.
+  if (stopAt != null) rows.sort((a, b) => (a.at ?? -1) - (b.at ?? -1) || Number(!!a.after) - Number(!!b.after));
+  const trial = leads.length ? `<button type="button" class="text-action color-change" data-${action}="first-change" aria-haspopup="dialog">Пробний розрахунок</button>` : '';
+  return `<div class="event-list" aria-label="Покази лічильника${materialOf(leads[0]?.material) ? ' · ' + materialOf(leads[0].material) : ''}">${rows.map(eventRow).join('')}</div>
+    <div class="trial-line">${leads.some(l => !measured(l) && l.value != null) ? '<small>≈ Низька впевненість</small>' : ''}${trial}</div>`;
 }
 
 export function colorSources(info) {
@@ -64,8 +81,10 @@ export function editColorRun(leads, length, bath, marking) {
     const source = measured(l) ? 'Практичний замір' : guide(l) ? 'Орієнтир за класом' : l.value == null ? 'Немає даних' : 'Прогноз';
     const origin = l.method === 'material-bypass' ? ' · байпас' : l.method === 'first-line-trial' ? ' · заїзд 320/67'
       : l.method === 'second-local-trial' ? measured(l) ? ' · заїзд 510/105' : ' · байпас і заїзд 510/105' : '';
+    const point = firstColorPoint(length, bath, l.value, l.basis);
+    const remaining = l.basis === 'end' && point.at != null && point.stopAt >= point.at ? ' · до зупинки ' + fmt(point.stopAt - point.at) + ' м' : '';
     const details = l.turns ? ` · ${measured(l) ? '≈' : ''}${fmt(l.turns,1)} обертів · ${fmt(l.minutes,2)} хв` : '';
-    return `№${l.extruder} · ${source} · ${fmt(l.value)} м до ${basis}${origin}${details}`;
+    return `№${l.extruder} · ${source} · ${fmt(l.value)} м до ${basis}${remaining}${origin}${details}`;
   }).join('\n');
   $('color-run-material').textContent = material ?? 'Пластик не вказано';
   function update() {
@@ -79,7 +98,7 @@ export function editColorRun(leads, length, bath, marking) {
       if (trial.value === null) return `№${i} · перевір швидкість і оберти`;
       const point = firstColorPoint(length, bath, trial.value, trial.basis);
       if (point.at != null && point.at > point.stopAt) return `№${i} · замір від кінця дає точку після зупинки`;
-      return `№${i} · ${measured(trial) ? 'замір · за ' : 'за ≈'}${fmt(trial.value)} м до ${trial.basis === 'end' ? 'кінця' : 'стопу'}${point.at !== null ? ' · на ' + fmt(point.at) + ' м' : point.stopAt === null ? '' : ' · до початку барабана'}`
+      return `№${i} · ${measured(trial) ? 'замір · за ' : 'за ≈'}${fmt(trial.value)} м до ${trial.basis === 'end' ? 'кінця' : 'стопу'}${point.at !== null ? ' · на ' + fmt(point.at) + '\u00a0м' : point.stopAt === null ? '' : ' · до початку барабана'}`
         + (material === 'Docento' && i === 1 && rpm > 60 ? ' · вище межі Docento' : '');
     }).join('\n');
   }

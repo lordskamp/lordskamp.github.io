@@ -897,3 +897,49 @@ test('Gemini quota errors remain visible and are not mistaken for success', asyn
   const response=await call('/photos/recognize',{method:'POST',body:{ids:[10]},initData:signed({id:200})});
   assert.equal(response.status,503); assert.match(response.data.error,/ліміт Gemini/i);
 });
+
+test('completed drum waits for its owner, then atomically becomes a practical record exactly once', async t => {
+  const { call, db } = fixture(); t.after(() => db.close());
+  const optionId = 'h07v-k--h05v-k', section = .75;
+  const raw = measurement({optionId,section,baseId:baseFor(optionId,section).id,material:'Padana',
+    journalNumber:127,screenMetres:15850,length:15000,note:'private note',extruder1:27.5,extruder2:82,maxSpeed:161});
+  const submit = body => call('/reports',{method:'POST', body});
+  const pending = () => call('/admin/reports',{initData:signed()});
+  const decide = decision => call('/admin/reports',authenticated({id:raw.id, decision}));
+  assert.equal((await submit(raw)).status,200);
+  assert.equal((await submit(raw)).status,200);
+  assert.equal((await submit({...raw,extruder1:28})).status,409);
+  assert.equal((await call('/admin/reports')).status,401);
+  assert.equal((await call('/admin/reports',{...authenticated({id:raw.id,decision:'approve'}),initData:signed({id:200,username:'other'})})).status,403);
+  const incoming = (await pending()).data;
+  assert.equal(incoming.count,1);
+  assert.equal(incoming.reports[0].screenMetres,15850);
+  assert.equal((await call('/catalog')).data.calibrations.length,0);
+  assert.equal((await decide('approve')).status,200);
+  assert.equal((await decide('approve')).status,200);
+  assert.equal((await decide('reject')).status,409);
+  assert.equal((await pending()).data.count,0);
+  const catalog = (await call('/catalog')).data;
+  assert.equal(catalog.calibrations.length,1);
+  assert.equal(practicalFor(optionId,section,catalog,'dual','blue',{material:'Padana'}).extruder1,27.5);
+  assert.equal(catalog.recipes.find(r => r.measurementId === raw.id).revision,1);
+  assert.doesNotMatch(JSON.stringify(catalog),/private note|№127|screenMetres/);
+  const journal = (await call('/admin/measurements',{initData:signed()})).data.measurements;
+  assert.equal(journal.length,1);
+  assert.match(journal[0].note,/№127.*15850 м.*private note/);
+});
+
+test('a rejected report and invalid screw or printer readings never change production values', async t => {
+  const {call,db}=fixture(); t.after(()=>db.close());
+  const optionId='h07v-k--h05v-k', section=.75;
+  const raw = measurement({optionId,section,baseId:baseFor(optionId,section).id, mode:'single',extruder2:null});
+  const submit = body => call('/reports',{method:'POST',body});
+  for (const bad of [{maxSpeed:null},{extruder1:null},{extruder2:10},{mode:'dual'},{screenMetres:-1},{printerLimited:true},{section:1}]) {
+    assert.equal((await submit({...raw,...bad})).status,400);
+  }
+  assert.equal((await submit(raw)).status,200);
+  const decide = decision => call('/admin/reports',authenticated({id:raw.id,decision}));
+  assert.equal((await decide('reject')).status,200);
+  assert.equal((await decide('approve')).status,409);
+  assert.equal((await call('/catalog')).data.calibrations.length,0);
+});

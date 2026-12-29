@@ -24,6 +24,7 @@ function withPlannerHarness(state, run, getSetup = () => ({ mode: 'dual', stored
     if (!elements.has(id)) elements.set(id, {
       innerHTML: '', textContent: '', listeners: new Map(), value: '',
       classList: { toggle() {} }, setAttribute() {},
+      showModal() { this.open = true; }, close() { this.open = false; },
       addEventListener(type, listener) { this.listeners.set(type, listener); },
       querySelector() { return null; }, querySelectorAll() { return []; }, scrollIntoView() {}
     });
@@ -37,7 +38,14 @@ function withPlannerHarness(state, run, getSetup = () => ({ mode: 'dual', stored
       const button = { dataset: { action }, closest: () => ({ dataset: { drum: id } }) };
       element('drums').listeners.get('click')({ target: { closest: selector => selector === '[data-action]' ? button : null } });
     };
-    run({ planner, element, clickAction });
+    const edit = id => {
+      clickAction(id, 'edit');
+      assert.equal(element('drum-dialog').open, true);
+      const html = element('drum-editor').innerHTML;
+      element('drum-dialog').close();
+      return html;
+    };
+    run({ planner, element, clickAction, edit });
   } finally {
     if (previousDocument === undefined) delete globalThis.document; else globalThis.document = previousDocument;
     if (previousWindow === undefined) delete globalThis.window; else globalThis.window = previousWindow;
@@ -67,7 +75,7 @@ test('thread jobs follow the main selection, generate and restore without displa
   assert.deepEqual(planned.errors, []);
   state.drums = planned.drums; state.planJobs = structuredClone(state.jobs);
   state.drums.forEach(drum => { drum.status = 'done'; });
-  withPlannerHarness(state, ({ planner, element }) => {
+  withPlannerHarness(state, ({ planner, element, edit }) => {
     planner.render();
     assert.equal(planner.drumTitle(state.drums[0]), 'Джгути');
     assert.match(element('jobs').innerHTML, /<label hidden>Переріз жили/);
@@ -75,13 +83,14 @@ test('thread jobs follow the main selection, generate and restore without displa
     assert.match(element('jobs').innerHTML, /<fieldset class="job-colors" hidden>/);
     assert.doesNotMatch(element('jobs').innerHTML, /job-priority|job-batch/);
     assert.match(element('jobs').innerHTML, /Довжини барабанів, км/);
-    assert.match(element('drums').innerHTML, /<label hidden>Переріз, мм²/);
-    assert.match(element('drums').innerHTML, /<label[^>]*hidden[^>]*>Колір<select/);
+    const fields = edit(state.drums[0].id);
+    assert.match(fields, /<label hidden>Переріз, мм²/);
+    assert.match(fields, /<label[^>]*hidden[^>]*>Колір<select/);
     assert.match(element('drums').innerHTML, /<b>Джгути<\/b>/);
     assert.match(element('plan-summary').innerHTML, /1 \/ 1 готово/);
     assert.doesNotMatch(element('plan-summary').innerHTML, /1 мм²|3×1/);
     assert.doesNotMatch(element('plan-summary').innerHTML, /кожного кольору|комплекту кольорів/);
-    assert.match(element('drums').innerHTML, /Без барвника\./);
+    assert.match(element('drum-player').innerHTML, /Без барвника\./);
   }, (id, section, color, finalDiameter) => setupFor(id, section, {}, color, { finalDiameter }));
   const restored = { ...initialState(), cableId: 'thread-bundle', section: 1 };
   restorePlanner(structuredClone(state), restored);
@@ -151,7 +160,7 @@ test('thread diameter transitions keep nominal length and show matrix changes wi
     assert.match(planner.transitionText(state.drums[0], 0), /змінити матрицю на 1,9 мм/);
     assert.doesNotMatch(planner.transitionText(state.drums[0], 0), /барвник №|за 150|− 150/);
     planner.render();
-    assert.match(element('drums').innerHTML, /Перехід після зупинки\. Без барвника\./);
+    assert.match(element('drum-player').innerHTML, /Перехід після зупинки\. Без барвника\./);
     clickAction(state.drums[0].id, 'cycle-status');
     clickAction(state.drums[0].id, 'cycle-status');
     assert.match(element('plan-live').textContent, /Без барвника: готово/);
@@ -190,7 +199,7 @@ test('restored drum fault records do not control the independent splice module',
     planner.renderQueue();
     assert.equal(element('splice-label').textContent, '(6830+4170)', 'the queue cannot replace the independent result');
     assert.equal(planner.result(state.drums[0], 0).target, 15000);
-    assert.match(element('drums').innerHTML, /data-splice-label>\(5380\+3070\+6550\)/);
+    assert.match(element('drum-player').innerHTML, /data-splice-label>\(5380\+3070\+6550\)/);
     state.rules.splice = 45;
     planner.renderOutputs();
     assert.equal(element('splice-label').textContent, '(6830+4170)');
@@ -255,14 +264,13 @@ test('compact rows keep essential dye timing while formulas and explanations sta
     assert.match(head, /№1 — орієнтовно за 300 м до зупинки, на 14\s?550 м/);
     assert.match(head, /розсікач/);
     const html = element('drums').innerHTML;
-    assert.ok(html.includes(`<p class="drum-transition" data-transition="blue" >${first}</p>`));
-    assert.ok(element('drums').innerHTML.includes(`<p class="drum-transition" data-transition="brown" >${head}</p>`));
     const blue = html.slice(html.indexOf('data-drum="blue"'), html.indexOf('data-drum="brown"'));
-    assert.ok(blue.indexOf('data-transition="blue"') < blue.indexOf('</details>'), 'the complete transition belongs to expanded details');
-    const summary = blue.slice(blue.indexOf('<summary class="drum-summary">'), blue.indexOf('</summary>'));
-    assert.match(summary, /class="queue-alert">Барвник №2: 13\s?000 м/);
-    assert.match(summary, /Екран 15\s?850 м/);
-    assert.doesNotMatch(summary, /− 150|до кінця|розсікач|data-splice-label/);
+    assert.match(blue, /class="queue-alert">№2 ≈13\s?000 м/);
+    assert.doesNotMatch(html, /− 150|до кінця|data-splice-label|data-field=|<ol class="steps"/);
+    const player = element('drum-player').innerHTML;
+    assert.match(player, /На екрані<\/span><strong>15\s?850 <small>м<\/small>/);
+    assert.match(player, /<details class="player-instructions">[\s\S]*15\s?000 − 150 \+ 1\s?000 = 15\s?850 м/);
+    assert.equal((player.match(/15\s?000 − 150/g) ?? []).length, 1);
     assert.doesNotMatch(html, /class="status-label"/);
   });
 });
@@ -332,12 +340,12 @@ test('drum mode controls are only available for adjustable colours and editing t
     oldDrum({ id: 'thread', cableId: 'thread-bundle', section: 1, color: 'white', name: '', breakdowns: '' })
   ];
   const state = { ...initialState(), rules: { ...DEFAULT_RULES }, jobs: [], planJobs: [], drums };
-  withPlannerHarness(state, ({ planner, element }) => {
+  withPlannerHarness(state, ({ planner, element, edit }) => {
     planner.renderQueue();
-    const html = element('drums').innerHTML;
+    const html = drums.map(drum => edit(drum.id)).join('');
     assert.equal((html.match(/data-mode-picker hidden/g) || []).length, 3);
     assert.equal((html.match(/data-mode-picker >Екструдери/g) || []).length, 1);
-    const change = value => element('drums').listeners.get('input')({ target: { dataset: { field: 'mode' }, value, closest: () => ({ dataset: { drum: 'brown' } }) } });
+    const change = value => element('drum-editor').listeners.get('input')({ target: { dataset: { field: 'mode' }, value, closest: () => ({ dataset: { drum: 'brown' } }) } });
     change('single'); assert.equal(state.drums[0].mode, 'single');
     change('dual'); assert.equal(state.drums[0].mode, 'dual');
     change(''); assert.equal(Object.hasOwn(state.drums[0], 'mode'), false);
@@ -357,7 +365,7 @@ test('done rows keep their positions, expose undo and still participate in manua
     const html = element('drums').innerHTML;
     assert.ok(html.indexOf('data-drum="blue"') < html.indexOf('data-drum="brown"') && html.indexOf('data-drum="brown"') < html.indexOf('data-drum="striped"'));
     assert.equal(html.includes('completed-queue'), false);
-    assert.match(html, /data-status="done" data-color="blue" style="--done-color:#3874bc"/);
+    assert.match(html, /data-status="done" data-color="blue"[\s\S]*?data-color="blue" style="--swatch:#3874bc"/);
     assert.match(html, />Не готово<\/button>/);
     assert.equal((html.match(/data-drag-handle/g) || []).length, 3, 'finished rows remain movable');
     clickAction('striped', 'cycle-status');
@@ -389,7 +397,7 @@ test('the queue uses practical lead measurements for each extruder and falls bac
   const previousDocument = globalThis.document, previousWindow = globalThis.window;
   const elements = new Map();
   globalThis.document = {
-    getElementById(id) { if (!elements.has(id)) elements.set(id, { value: '', textContent: '', setAttribute() {}, classList: { toggle() {} }, addEventListener() {} }); return elements.get(id); },
+    getElementById(id) { if (!elements.has(id)) elements.set(id, { value: '', textContent: '', querySelectorAll() { return []; }, setAttribute() {}, classList: { toggle() {} }, addEventListener() {} }); return elements.get(id); },
     addEventListener() {}
   };
   globalThis.window = { addEventListener() {} };
@@ -471,11 +479,10 @@ test('E1 drum cue uses the current speed and RPM, counting back from the stop ra
     assert.equal(plan.warnings.length, 0);
     assert.match(planner.transitionText(first, 0), /700 м до зупинки, на 7\s?800 м/);
     planner.renderQueue();
-    assert.match(element('drums').innerHTML, /Барвник №2: 6\s?900 м · №1: 7\s?800 м/);
-    for (const id of ['drum-player', 'drums']) {
-      assert.match(element(id).innerHTML, /Колір №1, м<strong>7\s?800/);
-      assert.match(element(id).innerHTML, /Зупинка, м<strong>8\s?500/);
-    }
+    assert.match(element('drums').innerHTML, /№2 ≈6\s?900 м · №1 7\s?800 м/);
+    const player = element('drum-player').innerHTML;
+    assert.match(player, /6\s?900<small> м.*Перемкнути №2.*7\s?800<small> м.*Перемкнути №1.*8\s?500<small> м.*Зупинка/);
+    assert.doesNotMatch(element('drums').innerHTML, /class="event-list"/);
     assert.equal(planner.result(next, 1).firstLead, null);
     first.length = '800';
     assert.equal(planner.result(first, 0).events.length, 0);
@@ -766,14 +773,14 @@ test('coiling mode and joint positions survive local plan restoration and show c
   assert.equal(state.jobs[0].coiling, true);
   assert.equal(state.drums[0].coiling, true);
   state.drums[0].joints = '700';
-  withPlannerHarness(state, ({ planner, element }) => {
+  withPlannerHarness(state, ({ planner, element, edit }) => {
     const result = planner.result(state.drums[0], 0);
     assert.equal(result.production.coils, 10);
     assert.equal(result.production.waste, 100);
     assert.equal(result.production.target, 1100);
     planner.renderQueue();
-    assert.match(element('drums').innerHTML, /Бухтовка/);
-    assert.match(element('drums').innerHTML, /Додатково/);
+    assert.match(element('drum-player').innerHTML, /Бухтовка/);
+    assert.match(edit(drum.id), /Додатково/);
   });
 });
 
@@ -815,9 +822,9 @@ test('second extruder operator lead is measured from the planned manual stop', (
     assert.equal(result.stopAt, 14850);
     assert.deepEqual(result.events[0], { extruder: 2, at: 13250, lead: 1600, dye: 'Коричневий', fromStop: true });
     planner.renderQueue();
-    assert.match(element('drums').innerHTML, /Планова зупинка/);
+    assert.match(element('drum-player').innerHTML, /Планова зупинка/);
     assert.match(element('drum-player').innerHTML, /Показ після запуску/);
-    assert.match(element('drums').innerHTML, /Відкрити байпаси.*Стравити через основну головку/);
+    assert.match(element('drum-player').innerHTML, /Відкрити байпаси.*Стравити через основну головку/);
   }, () => info);
 });
 
@@ -863,7 +870,7 @@ test('player uses the last required splitter through a one-extruder drum', () =>
     assert.equal(planner.result(state.drums[0],0).headChange,false);
     assert.equal(planner.result(state.drums[1],1).headChange,true);
     assert.match(planner.transitionText(state.drums[1],1), /поставити розсікач для суцільного/);
-    assert.match(element('plan-summary').innerHTML, /розсікач: <b>1<\/b>/);
+    assert.match(element('queue-changes').innerHTML, /розсікач: <b>1<\/b>/);
     state.drums[2].color='yellow-green';
     assert.equal(planner.result(state.drums[1],1).headChange,false);
   }, getSetup);
@@ -898,10 +905,11 @@ test('legacy fault and joint marks are combined and remain editable', () => {
   restorePlanner({ drums: [oldDrum({ id: 'legacy', cableId: globalCable.id, section: 2.5, breakdowns: '250', joints: '700', length: '1000' })] }, state);
   assert.equal(state.drums[0].breakdowns, '250; 700');
   assert.equal(state.drums[0].joints, undefined);
-  withPlannerHarness(state, ({ planner, element }) => {
+  withPlannerHarness(state, ({ planner, edit }) => {
     planner.renderQueue();
-    assert.match(element('drums').innerHTML, /Пробій \/ з’єднання, м/);
-    assert.doesNotMatch(element('drums').innerHTML, /data-field="joints"/);
+    const fields = edit('legacy');
+    assert.match(fields, /Пробій \/ з’єднання, м/);
+    assert.doesNotMatch(fields, /data-field="joints"/);
     assert.equal(planner.result(state.drums[0], 0).splice.label, '(250+450+300)');
     assert.equal(planner.result(state.drums[0], 0).target, 1000);
   });
@@ -954,7 +962,7 @@ test('other PVS sections do not use an unvalidated lead and show a clear warning
     const result = planner.result(current, 0);
     assert.equal(result.events.find(event => event.extruder === 1), undefined);
     planner.renderQueue();
-    assert.match(element('drums').innerHTML, /момент перемикання не визначено/);
+    assert.match(element('drum-player').innerHTML, /момент перемикання не визначено/);
     assert.match(element('drums').innerHTML, /Перевір зміну барвника/);
   }, (id, section, color, diameter, mode) => ({ mode: mode ?? 'dual', stored: {} }));
 });
@@ -967,7 +975,7 @@ test('splitter replacement is the fourth step during the stop with bypasses open
     ] };
     withPlannerHarness(state, ({ planner, element }) => {
       planner.renderQueue();
-      const match = element('drums').innerHTML.match(/<ol class="steps">([\s\S]*?)<\/ol>/);
+      const match = element('drum-player').innerHTML.match(/<ol class="steps">([\s\S]*?)<\/ol>/);
       assert.ok(match);
       const steps = [...match[1].matchAll(/<li>([\s\S]*?)<\/li>/g)].map(item => item[1]);
       assert.match(steps[0], /барвник №1/);
