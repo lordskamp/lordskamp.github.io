@@ -2,9 +2,9 @@
 <html lang="uk"><head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#f1f1ed">
   <meta name="description" content="Налаштування проводу та робоча таблиця ділянки обпресування."><title>Обпресування</title>
-  <link rel="icon" href="./DORN.svg" type="image/svg+xml"><link rel="stylesheet" href="./style.css?v=64">
-  <link rel="stylesheet" href="./plan.css?v=64">
-  <script src="https://telegram.org/js/telegram-web-app.js?63" async></script><script type="module" src="./app.js?v=64"></script>
+  <link rel="icon" href="./DORN.svg" type="image/svg+xml"><link rel="stylesheet" href="./style.css?v=67">
+  <link rel="stylesheet" href="./plan.css?v=65">
+  <script src="https://telegram.org/js/telegram-web-app.js?63" async></script><script type="module" src="./app.js?v=67"></script>
 </head><body>
   <main>
     <section id="view-setup" class="work-view">
@@ -101,7 +101,8 @@
       <button type="button" id="copy-plan">Копіювати план</button>
       <button type="button" id="print-plan">Друк</button>
       <button type="button" id="restore-plan-order">Відновити порядок</button>
-      <button type="button" id="restore-cleared-plan" hidden>Скасувати дію</button>
+      <button type="button" id="undo-menu" hidden>Скасувати дію</button>
+      <button type="button" id="restore-cleared-plan" hidden>Повернути очищену чергу</button>
       <button type="button" class="danger" id="clear-plan">Очистити чергу</button>
     </dialog>
     <dialog id="resources-dialog" aria-label="Ресурси зміни">
@@ -137,12 +138,15 @@
       <div class="page-heading"><div><button class="back" type="button" data-view="setup">← Назад</button><h1>Мої заміри</h1></div><span id="admin-who" class="quiet"></span></div>
       <div id="admin-gate" class="card gate"><p id="admin-message">Перевіряю вхід…</p><a class="primary" href="https://t.me/obpresyvanya_bot?startapp=admin">Відкрити в Telegram</a><button class="back" id="retry-admin" type="button">Перевірити вхід ще раз</button></div>
       <div id="admin-content" hidden>
-        <details class="card" id="visits-panel"><summary>Відвідування бота</summary><p class="quiet">Останні 200 відкриттів у Telegram. Облік починається після підключення.</p><div id="visits-list"></div></details>
+        <details class="card" id="visits-panel"><summary>Відвідування бота</summary><p class="quiet">Останні 200 відкриттів у Telegram. Облік починається після підключення.</p><div id="visits-list"></div>
+          <nav class="visit-pages" hidden aria-label="Сторінки відвідувань"><button class="secondary" type="button" id="visits-prev" aria-label="Попередня сторінка">←</button><span id="visits-range" role="status"></span><button class="secondary" type="button" id="visits-next" aria-label="Наступна сторінка">→</button></nav></details>
         <div class="admin-tabs"><button class="secondary" id="new-measurement" type="button">＋ Новий замір</button><button class="secondary" id="show-journal" type="button">Журнал <span id="review-count"></span></button><button class="back" id="import-old" type="button" hidden>Мої старі уточнення</button></div>
         <form id="measurement-form" class="card">
-          <div class="form-grid"><label>Провід<select id="measure-cable"></select></label><label>Переріз, мм²<select id="measure-section"></select></label><label id="measure-thread-diameter-picker" hidden>Фінальний діаметр, мм<input id="measure-final-diameter" inputmode="decimal" maxlength="12" autocomplete="off" placeholder="Вкажи Ø"></label></div>
-          <div class="measurement-rpm-heading"><h2>Оберти шнека <small>об/хв</small></h2><p class="quiet" id="measurement-rpm-help">0 — вимкнено · / — два екструдери</p></div>
-          <label>Пластик заміру<select id="measure-material"></select></label>
+          <div class="form-grid"><label class="measure-brand">Провід<select id="measure-cable"></select></label><label>Переріз, мм²<select id="measure-section"></select></label><label id="measure-thread-diameter-picker" hidden>Фінальний діаметр, мм<input id="measure-final-diameter" inputmode="decimal" maxlength="12" autocomplete="off" placeholder="Вкажи Ø"></label>
+          <label>Пластик заміру<select id="measure-material"></select></label></div>
+          <div class="measurement-rpm-heading"><h2>Оберти шнека <small>об/хв</small></h2><p class="quiet" id="measurement-rpm-help">0 — вимкнено · / — два екструдери</p>
+            <label class="pair-keyboard"><input type="checkbox" id="rpm-pair">Клавіатура з «/» для пари</label>
+          </div>
           <div class="form-grid" id="measurement-fields"></div>
           <label class="tech-check"><input type="checkbox" id="printer-limited"> Швидкість обмежив принтер</label>
           <details id="measurement-note" class="measurement-note"><summary>Примітка</summary><label class="sr-only" for="measure-note">Примітка до заміру</label><textarea id="measure-note" rows="2" maxlength="2000" placeholder="За потреби"></textarea></details>
@@ -153,6 +157,25 @@
     </section>
   </main>
   <dialog id="tech-dialog" aria-label="Карта і контроль"></dialog>
+  <dialog id="line-dialog" aria-labelledby="line-title">
+    <div class="dialog-head"><h2 id="line-title">Фактичні оберти</h2><button class="close" type="button" data-close="line-dialog" aria-label="Закрити">×</button></div>
+    <form id="line-form">
+      <b id="line-context"></b>
+      <div class="form-grid">
+        <label>Шнек №1, об/хв<input name="rpm1" inputmode="decimal" autocomplete="off" maxlength="12"></label>
+        <label>Шнек №2, об/хв<input name="rpm2" inputmode="decimal" autocomplete="off" maxlength="12"></label>
+        <label>Швидкість, м/хв<input name="speed" inputmode="decimal" autocomplete="off" maxlength="12"></label>
+        <label>SIKORA · ізол., мм<input name="sikoraOuter" inputmode="decimal" autocomplete="off" maxlength="12"></label>
+      </div>
+      <output id="line-preview" class="speed-preview" aria-live="polite"></output>
+      <p class="quiet">Введи фактичні оберти й звір швидкість на екрані лінії. Вона може бути вищою за задану. Сірі підказки в журнал не потраплять.</p>
+      <p id="line-error" role="alert" class="form-message error" hidden></p>
+      <button type="submit" class="primary">Застосувати</button>
+      <button type="button" class="secondary" id="line-save">Зберегти як практичний замір</button>
+      <button type="button" class="text-action" id="line-reset">Повернути початкові значення</button>
+      <details id="line-history"><summary>Мої заміри цього режиму</summary><div></div></details>
+    </form>
+  </dialog>
   <dialog id="color-run-dialog" aria-labelledby="color-run-title">
     <div class="dialog-head"><h2 id="color-run-title">Зміна кольору</h2><button class="close" type="button" data-close="color-run-dialog" aria-label="Закрити">×</button></div>
     <b id="color-run-material"></b><p class="quiet" id="color-run-note"></p>

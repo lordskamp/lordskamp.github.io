@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { COLOR_LEAD2_ANCHORS, estimateColorLead1, estimateColorLead2, firstColorLead, scaleColorLead } from '../Zavod/color-lead.js';
 import { firstColorPoint } from '../Zavod/core.js';
-import { changeButton } from '../Zavod/color-change-ui.js';
+import { changeButton, colorSources } from '../Zavod/color-change-ui.js';
 
 test('E1 uses the successful 700 m trial from the stop, independently of the bypass time', () => {
   const lead = estimateColorLead1({ speed: 320, rpm: 67 });
@@ -111,10 +111,28 @@ test('counter readings sort by time, retain their reference point and put a stop
     { extruder: 2, value: 1600, basis: 'end', source: 'forecast' }
   ];
   const markup = changeButton(leads, '15000', 150);
-  assert.match(markup, /≈<\/span>13\s?400<small> м.*Перемкнути №2.*За 1\s?600 м до кінця · Прогноз/);
+  assert.match(markup, /≈<\/span>13\s?400<small> м.*Перемкнути №2.*За 1\s?600 м до кінця/);
   assert.match(markup, /Перемкнути №2.*14\s?850<small> м.*Зупинка.*Перемкнути №1.*Після зупинки · Практичний замір/);
   assert.equal((markup.match(/class="estimate-mark"/g) ?? []).length, 1);
+  assert.match(colorSources({}, leads), /№1 · Практичний замір.*№2 · Прогноз/);
   assert.equal(leads[0].extruder, 1, 'rendering must not move the active pair');
+});
+
+test('100 m gives no counter target and 2000 m preserves the stop, lead basis and confidence', () => {
+  const leads = [{ extruder: 1, value: 700, source: 'practical' }, { extruder: 2, value: 1600, source: 'forecast' }];
+  const short = changeButton(leads, '100', 150);
+  assert.match(short, /Перевір довжину/);
+  assert.match(short, /За 1\s?600 м до стопу · Прогноз/);
+  assert.equal((short.match(/>—<small>/g) ?? []).length, 3);
+  assert.doesNotMatch(short, /estimate-mark/);
+  const valid = changeButton(leads, '2000', 150);
+  assert.match(valid, /≈<\/span>250<small> м.*Перемкнути №2.*1\s?150<small> м.*Перемкнути №1.*Практичний замір.*1\s?850<small> м.*Зупинка/);
+  assert.equal((valid.match(/estimate-mark/g) ?? []).length, 1);
+  assert.match(valid, /Низька впевненість/);
+  const plan = changeButton(leads, '2000', 150, 'player', {
+    events: [{extruder:2, at:250, dye:'Синій'}, {extruder:1, at:1150, dye:'Білий'}]
+  });
+  assert.match(plan, /Перемкнути №2 · синій.*Прогноз.*Перемкнути №1 · білий.*Практичний замір/);
 });
 
 test('a missing or out-of-range lead never looks like a usable counter reading', () => {

@@ -1,5 +1,5 @@
 import { number, positive, colorName } from './core.js?v=61';
-import { materialOf } from './materials.js?v=61';
+import { materialOf } from './materials.js?v=67';
 
 // First trace of new pigment at the bypass, not the time to purge the head.
 // 136 s supersedes the original 135 s observation (one observation, not two).
@@ -13,6 +13,17 @@ export const BYPASS_TRIALS = Object.freeze([
 
 export const COLOR_LEAD1_RUN = Object.freeze({ extruder: 1, material: null, basis: 'stop', lead: 700, speed: 320, rpm: 67, rpmMin: 66, rpmMax: 68 });
 export const COLOR_LEAD2_RUN = Object.freeze({ extruder: 2, material: null, basis: 'stop', lead: 2300, speed: 510, rpm: 105 });
+// Actual SIKORA setpoint, not a measurement of the cooled diameter.
+export const PVS_DOCENTO_RUN = Object.freeze({
+  extruder: 2, optionId: 'pvs-380--pvs', section: 1.5, mode: 'dual', material: 'Docento',
+  speed: 300, rpm1: 63, rpm: 100, sikoraOuter: 2.87, lead: 2200, basis: 'stop',
+});
+
+export function secondLineRun({ optionId, section, material, mode = 'dual' }) {
+  const run = PVS_DOCENTO_RUN;
+  return optionId === run.optionId && positive(section) === run.section && material === run.material && mode === run.mode
+    ? run : COLOR_LEAD2_RUN;
+}
 
 // Directional checks only. No known conversion to a stop-relative counter.
 export const DECEMBER_NOTES = Object.freeze([
@@ -28,19 +39,21 @@ export function bypassTurns(extruder, material) {
   return samples.length ? samples.reduce((sum, row) => sum + row.rpm * row.seconds / 60, 0) / samples.length : null;
 }
 
+const sameDiameter = (a, b) => !positive(a) || !positive(b) || positive(a) === positive(b);
 const nonnegative = value => Number.isSafeInteger(number(value)) && number(value) >= 0;
 // Legacy stored values used stop for E1 and end for E2. New rows carry their origin.
 export const leadBasis = (extruder, basis) => ['end', 'stop'].includes(basis) ? basis : extruder === 1 ? 'stop' : 'end';
 
-function lineEstimate(extruder, { speed, rpm, material, practicalLead, basis, noDye } = {}) {
+function lineEstimate(extruder, input = {}) {
+  const { speed, rpm, material, practicalLead, basis, noDye, optionId, section } = input;
   const v = positive(speed), n = positive(rpm);
-  const empty = { extruder, value: null, method: null, confidence: null, source: null, basis: 'stop', speed: v, rpm: n, material: materialOf(material) };
+  const empty = { extruder, optionId, section, sikoraOuter: input.sikoraOuter, value: null, method: null, confidence: null, source: null, basis: 'stop', speed: v, rpm: n, material: materialOf(material) };
   if (noDye) return empty;
   if (nonnegative(practicalLead)) return { ...empty, value: number(practicalLead), method: 'measured-value',
     basis: leadBasis(extruder, basis), confidence: 'high', source: 'practical' };
   if (!v || !n) return empty;
 
-  const run = extruder === 1 ? COLOR_LEAD1_RUN : COLOR_LEAD2_RUN;
+  const run = extruder === 1 ? COLOR_LEAD1_RUN : secondLineRun(input);
   const ratio = v / n, anchorRatio = run.speed / run.rpm;
   const lineTurns = run.lead * run.rpm / run.speed;
   const bypass = bypassTurns(extruder, material);
@@ -55,11 +68,11 @@ function lineEstimate(extruder, { speed, rpm, material, practicalLead, basis, no
     // Its taper is a low-confidence assumption, not a universal transfer factor.
     weight = Math.min(ratio / anchorRatio, anchorRatio / ratio);
     turns = bypass - weight * (bypass - lineTurns);
-    method = 'second-local-trial';
+    method = run === PVS_DOCENTO_RUN ? 'second-pvs-docento' : 'second-local-trial';
   }
   // Shorter lead = later switch. Round the transit count, never the RPM
-  // denominator. The two actual distances remain exact at their measured pairs.
-  const exact = !materialOf(material) && v === run.speed && n === run.rpm;
+  // denominator. Actual distances remain exact at their measured pairs.
+  const exact = materialOf(material) === run.material && v === run.speed && n === run.rpm && sameDiameter(run.sikoraOuter, input.sikoraOuter);
   const rawTurns = turns;
   if (!exact) turns = Math.floor(rawTurns);
   const value = exact ? run.lead : Math.floor(turns * v / n);
@@ -81,17 +94,19 @@ export function colorLeadFor(info, extruder, run = null) {
   const material = materialOf(info.material);
   const meta = info.stored?.fieldSources?.[key];
   const original = meta ?? info.stored;
-  const samePair = (!positive(original?.speed ?? original?.maxSpeed) || positive(original.speed ?? original.maxSpeed) === speed)
+  const sikoraOuter = run?.sikoraOuter ?? info.effective?.sikoraOuter;
+  const samePair = sameDiameter(sikoraOuter, original?.sikoraOuter) && (!positive(original?.speed ?? original?.maxSpeed) || positive(original.speed ?? original.maxSpeed) === speed)
     && (!positive(original?.rpm ?? original?.[screw]) || positive(original.rpm ?? original[screw]) === rpm);
   const sameMaterial = materialOf(original?.material) === material;
   const sameMode = !original?.mode || original.mode === info.mode;
   const direct = !run && speed && rpm && info.stored?.leadRecords?.find(row =>
-    positive(row.speed) === speed && positive(row[screw]) === rpm && nonnegative(row[key]));
+    sameDiameter(sikoraOuter, row.sikoraOuter) && positive(row.speed) === speed && positive(row[screw]) === rpm && nonnegative(row[key]));
   const practicalLead = direct ? direct[key] : !run && samePair && sameMaterial && sameMode
     ? [info.practical?.[key], info.stored?.[key]].find(nonnegative) : null;
   const noDye = info.noDye || info.option?.coreKind === 'thread' || (extruder === 2 && info.mode !== 'dual');
   const basis = direct ? direct['leadBasis' + extruder] : meta ? meta.basis : info.stored?.['leadBasis' + extruder];
-  const estimate = lineEstimate(extruder, { speed, rpm, practicalLead, material, noDye, basis });
+  const estimate = lineEstimate(extruder, { speed, rpm, practicalLead, material, noDye, basis, sikoraOuter,
+    optionId: info.option?.id, section: info.row?.section });
   if (!run && !noDye && extruder === 2 && estimate.value == null) {
     const guide = estimateColorLead2({ conductorClass: info.coreClass, section: info.row?.section, mode: info.mode });
     if (guide.value !== null) return { ...estimate, ...guide, manual: false };
@@ -106,7 +121,7 @@ export function journalLead(rows, lead, info, drum, next) {
   if (i === 2 && info.mode !== 'dual') return lead;
   const observation = rows.findLast(r => r?.optionId === info.option?.id && r.section === drum.section
     && r.mode === info.mode && r.coreClass === info.coreClass && r.material === lead.material
-    && r.speed === lead.speed && r['rpm' + i] === lead.rpm
+    && sameDiameter(r.sikoraOuter, lead.sikoraOuter) && r.speed === lead.speed && r['rpm' + i] === lead.rpm
     && r.from === colorName(drum.color) && r.to === colorName(next.color)
     && ['zero','switch'].includes(r['action' + i]) && ['stop','end'].includes(r.basis)
     && r.scrap === 0 && nonnegative(r['lead' + i]));
@@ -138,10 +153,10 @@ export const COLOR_LEAD2_ANCHORS = Object.freeze([
 const empty = reason => ({ value: null, extruder: 2, method: null, source: null, confidence: null, approximate: true, anchors: [], reason });
 
 /** Approximate class/section rule; an exact practical value always wins. */
-export function estimateColorLead2({ conductorClass, section, mode = 'dual', coreKind = 'metal', noDye = false, practicalLead = null, speed, rpm, material, basis } = {}) {
+export function estimateColorLead2({ optionId, sikoraOuter, conductorClass, section, mode = 'dual', coreKind = 'metal', noDye = false, practicalLead = null, speed, rpm, material, basis } = {}) {
   if (coreKind === 'thread' || noDye || mode !== 'dual') return empty('Другий екструдер не подає барвник у цьому режимі.');
   if (nonnegative(practicalLead) || positive(speed) && positive(rpm)) {
-    const lead = lineEstimate(2, { practicalLead, speed, rpm, material, basis });
+    const lead = lineEstimate(2, { optionId, section, sikoraOuter, practicalLead, speed, rpm, material, basis });
     return { ...lead, approximate: lead.source !== 'practical', anchors: [], reason: null };
   }
   const target = positive(section), grade = number(conductorClass);

@@ -3,9 +3,9 @@ import { firstSpeed, secondSpeed } from './core.js?v=61';
 import { CATALOG_OPTIONS } from './catalog-options.js?v=59';
 import { ALL_CARDS, SOURCE_ANNOTATIONS } from './reference-data.js?v=59';
 import { operatingRecords } from './pv3-modes.js?v=59';
-import { estimateColorLead1, estimateColorLead2 } from './color-lead.js?v=62';
+import { estimateColorLead1, estimateColorLead2 } from './color-lead.js?v=67';
 
-import { compatibleMaterial, materialOf } from './materials.js?v=61';
+import { compatibleMaterial, materialOf } from './materials.js?v=67';
 
 const HANDWRITTEN = {
   'pvs-380': ['pvs-shvvp'], 'vvg-066': ['vvg'], 'vvg-p-066': ['vvgng-p'],
@@ -635,7 +635,7 @@ export function forecastFor(card, row, practicalRecords = RECIPES, options = {})
     const direct = fieldAnchors(matchingOwn.filter(record => materialOf(record.material) === materialOf(options.material)
       && (!positive(record.maxSpeed) || record.maxSpeed === speed) && (!positive(record[screw]) || record[screw] === rpm)), key)
       .find(record => record.section === row.section);
-    const args = { speed, rpm, material: options.material, practicalLead: direct?.[key], basis: direct?.['leadBasis' + i],
+    const args = { optionId, speed, rpm, material: options.material, practicalLead: direct?.[key], basis: direct?.['leadBasis' + i],
       conductorClass: card.conductorClass, section: row.section, mode, coreKind: card.coreKind };
     const lead = i === 1 ? estimateColorLead1(args) : estimateColorLead2(args);
     if (i === 2) result.colorLead2Model = estimateColorLead2({ conductorClass: card.conductorClass, section: row.section, mode });

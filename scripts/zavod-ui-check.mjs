@@ -13,7 +13,7 @@ const example = { cableId, section: 0.75, coreClass: 5, mode: 'dual', material: 
 const workbook = (count = 9) => ({
   version: 1, cableId, section: 0.75, material: 'Padana', colorLength: '15000', journalLast: '126',
   drums: Array.from({ length: count }, (_, index) => ({
-    ...example, id: 'demo-' + index, color: ['brown','yellow-green','blue','blue','blue','white','red','gray','black'][index % 9],
+    ...example, jobId: '', name: '', id: 'demo-' + index, color: ['brown','yellow-green','blue','blue','blue','white','red','gray','black'][index % 9],
     ...(index === 0 ? { journalNumber: 126 } : {}),
     status: index === 0 ? 'done' : index === 1 ? 'active' : 'queued'
   }))
@@ -67,12 +67,13 @@ async function checkContrast(page) {
 }
 
 export async function newSheet(browser, width, height, { count, telegram, photo, dark, deviceScaleFactor = 1 } = {}) {
-  const mobile = width < 600;
+  const mobile = width < 960;
   const context = await browser.newContext({ viewport: { width, height }, locale: 'uk-UA', hasTouch: mobile,
     isMobile: mobile, deviceScaleFactor, serviceWorkers: 'block', colorScheme: dark ? 'dark' : 'light' });
   const page = await context.newPage();
   const errors = [], submitted = [];
-  let approved = false;
+  let approved = false, deleted = null;
+  const measurements = [], requests = [];
   page.on('pageerror', e => errors.push(e.message));
   page.setDefaultTimeout(6000);
   // A new isolated origin, local project files and canned API replies only.
@@ -92,11 +93,27 @@ export async function newSheet(browser, width, height, { count, telegram, photo,
       const sample = {...example, id:'test-1', color:'blue', extruder1:25, extruder2:80, maxSpeed:160, optionId:cableId};
       return route.fulfill({json:{count:approved?0:1,reports:approved?[]:[{measurement:sample,journalNumber:127,submittedAt:new Date().toISOString()}]}});
     }
+    if (telegram && url.pathname === '/admin/measurements' && route.request().method() === 'POST') {
+      const measurement = { ...route.request().postDataJSON(), createdAt: new Date().toISOString() };
+      measurements.push(measurement);
+      return route.fulfill({json:{measurement}});
+    }
+    if (telegram && url.pathname.startsWith('/admin/recipes/')) {
+      const body = route.request().postDataJSON();
+      requests.push(body);
+      return route.fulfill({json:{recipe:{id:decodeURIComponent(url.pathname.split('/').pop()),revision:1}}});
+    }
+    if (telegram && url.pathname.startsWith('/admin/measurements/')) {
+      if (route.request().method() === 'DELETE') deleted = measurements.pop();
+      else if (deleted && url.pathname.endsWith('/restore')) measurements.push(deleted);
+      return route.fulfill({json:{ok:true}});
+    }
     const mock = {
-      '/visit': {}, '/admin/auth': { username: 'demo' }, '/admin/measurements': { measurements: [] },
+      '/visit': {}, '/admin/auth': { username: 'demo' }, '/admin/measurements': { measurements },
+      '/admin/visits': { visits:Array.from({length:21}, (_,i) => ({telegram_id: i+1,first_name:'Demo '+(i+1)})) },
       '/photos/batch': { state: photo, rows: [{ ...example, colors: ['blue','brown'], lengthsText: '15', totalKm: '15', uncertain: true }] },
     };
-    if (telegram && url.pathname === '/catalog') return route.fulfill({ json: baseline() });
+    if (telegram && url.pathname === '/catalog') return route.fulfill({ json: {...baseline(),materialMeasurements:true} });
     if (telegram && mock[url.pathname]) return route.fulfill({ json: mock[url.pathname] });
     return route.abort();
   });
@@ -108,14 +125,22 @@ export async function newSheet(browser, width, height, { count, telegram, photo,
       ready() {}, expand() {}, onEvent() {} } };
   }, { state: workbook(count), telegram, photo });
   await page.goto(origin, { waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('#edit-working-speed', { state: 'attached' });
+  await page.waitForSelector('#edit-working-speed', { state: 'attached' }).catch(error => {
+    assert.deepEqual(errors, [], 'Startup error');
+    throw error;
+  });
   const finish = async () => { assert.deepEqual(errors, []); await context.close(); };
-  return { page, finish, submitted };
+  return { page, finish, submitted, measurements, requests };
 }
 
 async function testViewport(browser, width, height) {
   const { page, finish, submitted } = await newSheet(browser, width, height);
-  const mobile = width < 600;
+  if (width === 844) {
+    await page.evaluate(() => {
+      for (const side of ['left','right']) document.documentElement.style.setProperty('--tg-safe-area-inset-'+side,'47px');
+    });
+  }
+  const mobile = width < 960;
   const click = selector => mobile ? page.tap(selector) : page.click(selector);
   const close = () => click('dialog[open] .close');
   await checkLayout(page, 'Setup ' + width);
@@ -131,6 +156,21 @@ async function testViewport(browser, width, height) {
   const heightUsed = await page.evaluate(() => document.documentElement.scrollHeight);
   if (width === 390) assert.ok(heightUsed <= height, `${heightUsed}px setup`);
   await shot(page, 'line-' + width);
+  for (const icon of ['DORN','MATRIX']) {
+    const img = page.locator('.setup-geometry img[src="./'+icon+'.svg"]');
+    await img.waitFor();
+    assert.ok(await img.evaluate(node => node.naturalHeight > 0));
+  }
+  await page.fill('#color-length','100');
+  assert.equal(await page.getAttribute('#color-length','aria-invalid'),'true');
+  assert.match(await page.innerText('#color-point'), /Перевір довжину/);
+  await page.fill('#color-length','2000');
+  assert.equal(await page.getAttribute('#color-length','aria-invalid'),'false');
+  assert.match(await page.innerText('#color-point .stop'), /1\s?850/);
+  await page.selectOption('#material','Docento');
+  assert.equal((await read(page)).material,'Docento');
+  await page.selectOption('#material','Padana');
+  await page.fill('#color-length','15000');
   const speed = await page.innerText('#edit-working-speed .readout');
   await click('#toggle-extruder-2');
   assert.equal(await page.getAttribute('#toggle-extruder-2','aria-pressed'), 'false');
@@ -159,8 +199,46 @@ async function testViewport(browser, width, height) {
   await checkLayout(page, 'Trial');
   await click('#color-run-form button[type="submit"]');
   assert.deepEqual(await read(page), before);
-  await click('#tech-open'); await checkLayout(page,'Technology'); await close();
+  await click('#tech-open'); await checkLayout(page,'Technology');
+  assert.equal(await page.locator('.comparison thead').isVisible(),width > 620);
+  assert.equal(await page.locator('.comparison td small').first().isVisible(),width <= 620);
+  assert.equal(await page.locator('.comparison').evaluate(t=>t.scrollWidth <= t.clientWidth+1),true);
+  await shot(page,'card-'+width);
+  await page.locator('#tech-dialog').evaluate(d=>{d.scrollTop = d.scrollHeight;});
+  const cross = await page.locator('#tech-dialog .close').boundingBox();
+  assert.ok(cross.y >= 0 && cross.y + cross.height <= height);
+  await close();
   await click('.instrument-bar [data-dialog]'); await checkLayout(page,'Sources'); await close();
+  if (width === 390 || width === 1366) {
+    await page.selectOption('#cable','pvs-380--pvs');
+    await page.selectOption('#section','1.5');
+    await page.selectOption('#material','Docento');
+    if (await page.getAttribute('#toggle-extruder-2','aria-pressed') === 'false') await click('#toggle-extruder-2');
+    await page.fill('#color-length','15000');
+    assert.match(await page.innerText('#color-point'), /12\s?650/);
+    await click('[data-setup="first-change"]');
+    await page.fill('#color-run-speed','300');
+    await page.fill('#color-rpm-1','63');
+    await page.fill('#color-rpm-2','100');
+    assert.match(await page.innerText('#color-run-preview'), /№2 · замір · за 2\s?200 м до стопу · на 12\s?650/);
+    await checkLayout(page, 'ПВС Docento trial');
+    await click('#color-run-form button[type="submit"]');
+    assert.match(await page.innerText('#color-point'), /12\s?650/);
+    await click('[data-screw="2"]');
+    assert.ok(await page.locator('#line-form [name="rpm2"]:focus').count());
+    await page.fill('#line-form [name="rpm2"]','102,5');
+    await checkLayout(page,'Line settings');
+    await click('#line-form button[type=submit]');
+    assert.match(await page.innerText('#color-point'), /12s?696/);
+    await click('[data-screw="1"]');
+    await page.fill('#line-form [name="rpm1"]','65');
+    await click('#line-save');
+    assert.equal(await page.innerText('[data-screw="1"] .readout'),'65');
+    await click('[data-screw="2"]');
+    await click('#line-reset');
+    assert.match(await page.innerText('#color-point'), /12s?650/);
+    await page.selectOption('#material','Padana');
+  }
   await page.selectOption('#cable', 'thread-bundle');
   assert.ok(await page.isHidden('#first-change'));
   await page.fill('#thread-final-diameter','1,6');
@@ -208,6 +286,7 @@ async function testViewport(browser, width, height) {
   await checkLayout(page,'Editor');
   assert.match(await page.innerText('#drum-editor [data-output]'), /150 × 100 м[\s\S]*\+159 м[\s\S]*15\s?159 м/);
   await close();
+  assert.deepEqual((await read(page)).drums, original.drums);
   for (const status of ['active','done','queued']) {
     await click('[data-player="cycle-status"]');
     assert.equal((await read(page)).drums[2].status,status);
@@ -236,6 +315,8 @@ async function testViewport(browser, width, height) {
   assert.equal((await read(page)).drums[1].id,'demo-2');
   await handle.press('ArrowDown');
   assert.equal((await read(page)).drums[2].id,'demo-2');
+  // Keep the drop point out of the intentional edge auto-scroll zone in landscape.
+  if (height < 500) await handle.evaluate(node => node.scrollIntoView({block:'center',behavior:'instant'}));
   const from = await handle.boundingBox();
   const to = await page.locator('[data-drum="demo-3"]').boundingBox();
   const start = { x: from.x + 16, y: from.y + 18 };
@@ -247,7 +328,7 @@ async function testViewport(browser, width, height) {
     for (let i = 1; i <= 6; i++) {
       await send('touchMove',{ x:start.x, y:start.y + (end.y - start.y) * i / 6 });
     }
-    await page.waitForSelector('.drop-after');
+    await page.waitForSelector('[data-drum="demo-3"].drop-after');
     // Pause at the insertion line before lifting, avoiding a synthetic fling.
     await page.waitForTimeout(180);
     await send('touchEnd');
@@ -337,6 +418,10 @@ async function testTelegram(browser, photo) {
     await checkLayout(page,'New drum');
     await page.fill('[data-field="length"]','8200');
     await page.tap('#drum-dialog .close');
+    assert.equal((await read(page)).drums.length, 0);
+    await page.tap('#add-drum');
+    await page.fill('[data-field="length"]','8200');
+    await page.tap('[data-action="save"]');
     assert.equal((await read(page)).drums[0].length, '8200');
     assert.equal(await page.locator('#drums .queue-card').count(),1);
     await checkLayout(page, 'Single drum');
@@ -377,8 +462,119 @@ async function testTelegram(browser, photo) {
   console.log('Telegram · ' + photo + ' passed');
 }
 
+async function testRecovery(browser) {
+  const {page,finish} = await newSheet(browser,390,844,{count:3});
+  const menu = async id => { await page.tap('[data-dialog="plan-menu"]'); await page.tap('#'+id); };
+  await page.tap('#open-plan');
+  await page.tap('button[data-pane=queue]');
+  const before = (await read(page)).drums;
+  await page.tap('[data-drum="demo-2"] .drum-summary');
+  const edit = '[data-player=edit]';
+  for (const cancel of ['.close','[data-close]:not(.close)','Escape']) {
+    await page.tap(edit);
+    await page.fill('[data-field=length]', '1000');
+    assert.deepEqual((await read(page)).drums,before);
+    if (cancel === 'Escape') await page.keyboard.press('Escape');
+    else await page.tap('#drum-dialog '+cancel);
+    assert.deepEqual((await read(page)).drums,before);
+  }
+  await page.tap(edit);
+  await shot(page,'edit-390');
+  await page.fill('[data-field=length]', '0');
+  await page.tap('[data-action=save]');
+  assert.ok(await page.isVisible('[data-editor-error]'));
+  await page.fill('[data-field=length]', '1000');
+  await page.tap('[data-action=save]');
+  const after = (await read(page)).drums;
+  assert.equal(after[2].length,'1000');
+  assert.deepEqual(after.slice(0,2),before.slice(0,2));
+  await menu('undo-menu');
+  assert.deepEqual((await read(page)).drums,before);
+  page.once('dialog', d=>d.accept());
+  await menu('clear-plan');
+  await page.tap('#add-drum'); await page.tap('#drum-dialog .close');
+  assert.equal((await read(page)).drums.length,0);
+  await page.tap('#add-drum');
+  await page.fill('[data-field=length]', '2000');
+  await page.tap('[data-action=save]');
+  assert.equal((await read(page)).drums.length,1);
+  await page.tap('[data-player=edit]');
+  page.once('dialog', d=>d.accept());
+  await page.tap('[data-action=remove]');
+  await page.waitForSelector('[data-undo-clear]');
+  assert.deepEqual((await read(page)).clearedPlan.drums, before);
+  await page.reload();
+  await page.tap('#open-plan');
+  await page.tap('[data-undo-clear]');
+  assert.deepEqual((await read(page)).drums,before);
+  assert.equal((await read(page)).clearedPlan,null);
+  if (browser.browserType().name() === 'chromium') {
+    await page.emulateMedia({media:'print'});
+    const pdf = await page.pdf({ format:'A4' });
+    assert.equal(pdf.subarray(0,5).toString(),'%PDF-');
+    assert.ok(pdf.length > 10000, 'Printed plan contains more than an empty page');
+    await page.emulateMedia({media:'screen'});
+  }
+  await finish();
+  console.log('Queue drafts, undo, clear → add → remove → reload → restore passed');
+}
+
+async function testAdmin(browser) {
+  const {page,finish,measurements,requests} = await newSheet(browser,390,844,{telegram:true});
+  const field = name => '#measurement-form input[name='+name+']';
+  await page.tap('[data-dialog=setup-menu]'); await page.tap('[data-view=admin]');
+  await page.waitForSelector('#measurement-form');
+  assert.equal(await page.getAttribute('#visits-panel','open'),null);
+  await page.tap('#visits-panel summary');
+  await page.waitForSelector('#visits-list p');
+  assert.equal(await page.locator('#visits-list p').count(),10);
+  await page.tap('#visits-next'); await page.tap('#visits-next');
+  assert.equal(await page.locator('#visits-list p').count(),1);
+  await page.tap('#visits-prev'); await page.tap('#visits-panel summary');
+  await page.tap('.pair-keyboard');
+  assert.equal(await page.getAttribute(field('extruder1'),'inputmode'),'text');
+  await page.tap('.pair-keyboard');
+  assert.equal(await page.getAttribute(field('extruder1'),'inputmode'),'decimal');
+  await page.fill(field('extruder1'),'26,5'); await page.fill(field('extruder2'),'80');
+  await page.fill(field('maxSpeed'),'160');
+  await page.evaluate(()=>{document.activeElement.blur();window.scrollTo(0,0);});
+  await shot(page,'admin-390');
+  await page.tap('#show-journal');
+  await page.tap('#new-measurement');
+  assert.equal(await page.inputValue(field('extruder1')),'26,5');
+  await page.tap('#save-measurement');
+  await page.waitForSelector('#save-message:text("Збережено.")');
+  assert.equal(measurements.length,1);
+  assert.equal(measurements[0].extruder1,26.5);
+  assert.equal(measurements[0].sikoraWire,null);
+  assert.equal(requests[0].measurementId, measurements[0].id);
+  await page.tap('#show-journal'); await page.tap('[data-reuse]');
+  assert.equal(await page.inputValue(field('maxSpeed')),'160');
+  await page.fill(field('maxSpeed'),'130'); await page.tap('#show-journal');
+  page.once('dialog',d=>d.dismiss());
+  await page.tap('[data-reuse]');
+  await page.tap('#new-measurement');
+  assert.equal(await page.inputValue(field('maxSpeed')),'130');
+  await page.tap('#show-journal');
+  await page.tap('.journal-actions summary');
+  page.once('dialog',d=>d.dismiss());
+  await page.tap('[data-delete-measurement]');
+  assert.equal(measurements.length,1);
+  page.once('dialog',d=>d.accept());
+  await page.tap('[data-delete-measurement]');
+  await page.waitForSelector('#journal-message:text("Замір видалено")');
+  assert.equal(measurements.length,0);
+  await page.tap('#undo-delete-measurement');
+  await page.waitForSelector('[data-reuse]');
+  assert.equal(measurements[0].maxSpeed,160);
+  await finish();
+  console.log('Admin draft, save, reuse, delete/restore, visits passed');
+}
+
 export async function verifyZavod(browser) {
-  for (const [width,height] of [[390,844],[360,800],[430,932],[1366,768],[1440,900]]) {
+  await testRecovery(browser);
+  await testAdmin(browser);
+  for (const [width,height] of [[390,844],[844,390],[360,800],[430,932],[1366,768],[1440,900]]) {
     await testViewport(browser, width, height);
   }
   await testExtras(browser);

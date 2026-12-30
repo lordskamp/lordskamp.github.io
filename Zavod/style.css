@@ -66,7 +66,7 @@ button, summary, select, label:has(input[type="checkbox"]), input[type="checkbox
 button, a.primary, summary {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--tap); min-width: 44px;
   border: none; border-radius: var(--radius); background: transparent; padding: 8px 14px;
-  font-size: 15px; font-weight: 600; line-height: 1.18; text-decoration: none; color: var(--ink);
+  font-size: 16px; font-weight: 600; line-height: 1.18; text-decoration: none; color: var(--ink);
   -webkit-tap-highlight-color: transparent;
 }
 button:disabled, select:disabled, input:disabled { cursor: default; opacity: .6; }
@@ -170,6 +170,8 @@ button:active:not(:disabled) { outline: 2px solid var(--accent); outline-offset:
 .speed-stages b { font-size: 19px; color: var(--ink); margin-inline: 2px; }
 .setup-geometry { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); column-gap: 28px; }
 .setup-geometry > div { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 20px 0; }
+.setup-geometry img { flex: none; object-fit: contain; }
+.setup-geometry img + span { margin-right: auto; }
 .setup-geometry > div:nth-child(n+3) { border-top: 1px solid var(--rule); }
 .setup-geometry .readout { font-size: 32px; letter-spacing: -.035em; }
 .setup-geometry span { font-size: 15px; }
@@ -212,12 +214,13 @@ dialog {
 }
 dialog::backdrop { background: rgb(14 18 15 / 48%); }
 .dialog-head { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; justify-content: space-between; padding-block: 10px; margin-bottom: 16px; background: var(--panel); border-bottom: 1px solid var(--rule); }
-.dialog-head .close { margin-right: -8px; }
+.dialog-head .close { margin-right: -8px; flex: none; }
 .dialog-head h2 { font-size: 22px; }
-.actions-menu { width: min(400px, 100% - 32px); }
+.source-link { display: inline-flex; align-items: center; min-height: var(--tap); min-width: 44px; }
+.actions-menu { width: min(400px, 100% - var(--left) - var(--right) - 32px); }
 .actions-menu .dialog-head { margin-bottom: 0; }
 .actions-menu > button { width: 100%; border-bottom: 1px solid var(--rule); border-radius: 0; justify-content: start; padding: 14px 4px; font-size: 16px; min-height: 54px; }
-#tech-dialog, #record-dialog { width: min(780px, 100% - 24px); }
+#tech-dialog, #record-dialog { width: min(780px, 100% - var(--left) - var(--right) - 24px); }
 #tech-dialog details, #source-content details, #record-dialog details { margin-top: 12px; }
 #tech-dialog > label, .control-form > label { margin-top: var(--gap); }
 .tech-grid { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; }
@@ -225,6 +228,12 @@ dialog::backdrop { background: rgb(14 18 15 / 48%); }
 .tech-options { margin-block: var(--gap); display: grid; gap: 6px; }
 .tech-options button { text-align: left; justify-content: flex-start; }
 #color-run-note, .form-message, .speed-preview { white-space: pre-line; }
+#line-form { display: grid; gap: 12px; }
+#line-form .speed-preview, #line-form p { margin: 0; }
+#line-form .speed-preview { padding: 10px; font-size: 16px; }
+#line-form .form-grid label { min-width: 0; font-size: 14px; }
+#line-form .form-grid input { width: 100%; }
+#line-history p { padding-block: 8px; border-bottom: 1px solid var(--edge); }
 #color-run-form h3 { margin-block: 24px 12px; }
 #color-run-form .form-grid { grid-template-columns: repeat(auto-fit,minmax(120px,1fr)); }
 .speed-preview { display: block; padding: 16px; font-size: 18px; font-weight: 600; background: var(--tint); margin-top: 15px; }
@@ -247,13 +256,30 @@ thead { background: var(--tint); }
 .table-scroll :is(th,td) { min-width: 108px; }
 .table-scroll thead { position: sticky; top: 0; z-index: 2; }
 .table-scroll tbody th { position: sticky; left: 0; background: var(--panel); max-width: 155px; border-right: 1px solid var(--rule); }
-.table-scroll small { display: block; font-size: 13px; }
+.table-scroll small { display: block; font-size: 14px; }
 .table-value { font-size: 21px; font-weight: 600; }
 #view-admin { max-width: 790px; margin: auto; }
 #view-admin .card, #journal { padding: 16px var(--pad); background: var(--panel); border-top: 1px solid var(--rule); margin-top: 12px; }
-.measurement-rpm-heading { margin-top: 20px; }
+#measurement-form label, #report-form label { color: var(--ink); font-size: 16px; font-weight: 600; }
+.measure-brand { grid-column: 1/-1; }
+.measurement-rpm-heading { margin-top: 16px; }
+#measurement-fields { align-items: stretch; }
+#measurement-fields label { display: flex; flex-direction: column; }
+#measurement-fields .field-hint { margin-top: 4px; font-weight: 400; }
+#measurement-form .pair-keyboard { font-size: 14px; font-weight: 500; }
+.measurement-rpm-heading p { margin: 4px 0 0; }
+#measurement-fields input { font-size: 20px; }
+#measurement-fields input::placeholder { font-size: 16px; }
+.visit-pages, .journal-actions { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.journal-actions { flex-wrap: wrap; gap: 4px 18px; }
+.journal-actions details { border: 0; }
+.journal-actions details[open] { flex-basis: 100%; }
+.journal-actions .danger { border: 1px solid currentColor; }
+.journal-actions .back { color: var(--accent); }
+#visits-list p { border-top: 1px solid var(--rule); padding-top: 10px; }
 .measurement-color-heading, .measurement-speed, .measurement-rpm-single { grid-column: 1/-1; }
-#measurement-fields, .measurement-note, .save { margin-top: 16px; }
+.measurement-note, .save { margin-top: 16px; }
+#measurement-fields { margin-top: 6px; row-gap: 18px; }
 #measurement-fields label > small { display: block; }
 .admin-tabs .secondary { flex: 1; }
 .journal-entry button { margin-top: 8px; }
@@ -262,6 +288,17 @@ thead { background: var(--tint); }
 .control-form h3, .control-form + h3 { margin-top: 22px; }
 .tech-history, .control-form button { margin-top: 12px; }
 .tech-table td, .tech-table th { overflow-wrap: normal; }
+.comparison td small { display: none; }
+.comparison th small { display: block; font-weight: 400; }
+@media (max-width: 620px) {
+  .comparison, .comparison tbody { display: block; }
+  .comparison thead, .comparison td.missing { display: none; }
+  .comparison tr { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; padding: 12px; border: 1px solid var(--rule); }
+  :is(#tech-dialog,#record-dialog) .comparison :is(th,td) { border: 0; padding: 0; text-align: left; font-size: 16px; }
+  .comparison th { flex-basis: 100%; }
+  .comparison td { flex: 1; font-weight: 600; }
+  .comparison td small { display: block; font-weight: 400; margin-bottom: 2px; }
+}
 .control-form label:has(input[type="checkbox"]) { line-height: 1.2; }
 
 
@@ -288,6 +325,9 @@ thead { background: var(--tint); }
   .work-view:has(.notices) .setup-actions::after { display: none; }
   .setup-actions::after { content: ''; position: absolute; inset: 100% 0 auto; height: var(--bottom); background: var(--paper); }
   .setup-actions button { min-height: 46px; }
+  #open-plan { padding-inline: 10px; }
+  #open-plan span { margin-left: 0; }
+  #tech-open { padding-inline: 10px; }
   #open-plan, #plan-control { flex: 1; }
   #tech-open { flex: .55; }
   .instrument-bar { gap: 0 8px; }
@@ -317,14 +357,16 @@ thead { background: var(--tint); }
   .instrument > span, .speed-stages { font-size: 14px; }
   .instrument > span small { white-space: nowrap; }
   .instrument > small { align-items: baseline; }
-  .instrument small, .speed-stages small, .setup-geometry :is(small,span), .event-row > small, .trial-line small, .pickers label { font-size: 13px; }
+  .instrument small, .speed-stages small, .setup-geometry :is(small,span), .event-row > small, .trial-line small, .pickers label { font-size: 14px; }
   .instrument > small { gap: 4px; }
   #edit-working-speed > small { gap: 0 5px; }
-  #edit-working-speed u { font-size: 13px; }
+  #edit-working-speed u { font-size: 14px; }
 
   .speed-stages b { font-size: 17px; }
   .setup-geometry { column-gap: 14px; }
   .setup-geometry > div { display: grid; padding: 6px 0; gap: 3px; }
+  .setup-geometry img { grid-row: 1 / 3; width: 29px; height: 44px; }
+  .setup-geometry > div:has(img) { grid-template-columns: auto 1fr; column-gap: 8px; }
   .setup-geometry .readout { font-size: 24px; }
   .notices, .notice, p.tech-alert:not(:empty) { font-size: 14px; padding: 8px 10px; }
   .counter { font-size: 29px; }
@@ -334,7 +376,7 @@ thead { background: var(--tint); }
   .trial-line button { padding-inline: 0; }
   #color-run-preview { font-size: 16px; padding-inline: 10px; }
   #color-length { font-size: 18px; }
-  #length-label { font-size: 13px; }
+  #length-label { font-size: 14px; }
   dialog, #tech-dialog, #record-dialog, .actions-menu {
     --inset: var(--pad); width: calc(100% - var(--left) - var(--right));
     margin: auto auto 0; inset: var(--top) var(--right) 0 var(--left); padding-bottom: calc(var(--bottom) + var(--pad));
@@ -351,6 +393,18 @@ thead { background: var(--tint); }
   .toast { bottom: calc(76px + var(--bottom)); }
   #view-admin .card, #journal { margin-inline: calc(-1 * var(--pad)); }
 }
+@media (min-width: 800px) and (max-width: 959px) and (max-height: 520px) {
+  .line-sheet { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #values, #first-change { padding-inline: 12px; }
+  #first-change { border-top: none; border-left: 1px solid var(--rule); }
+  .setup-geometry > div { display: grid; padding-block: 6px; }
+  .setup-geometry img { grid-row: 1/3; }
+  .setup-geometry > div:has(img) { grid-template-columns: auto 1fr; }
+  .setup-geometry span, .instrument > span, .speed-stages { font-size: 14px; }
+  .counter { font-size: 28px; max-width: 20vw; }
+  .event-row b { font-size: 16px; }
+  .trial-line button { padding-inline: 0; font-size: 14px; }
+}
 @media (max-width: 380px) {
   :root { --pad: 12px; }
   .pickers { gap: 5px; }
@@ -366,7 +420,8 @@ thead { background: var(--tint); }
 @media (max-height: 520px) {
   .setup-actions { position: static; }
   .setup-actions::after { display: none; }
-  .dialog-head { position: static; }
+  .dialog-head { padding-block: 3px; }
+  dialog { scroll-padding-block: 58px 12px; }
 }
 
 #report-form .form-grid, #report-form details { margin-block: 12px; }

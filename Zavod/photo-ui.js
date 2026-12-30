@@ -1,7 +1,7 @@
 import { CATALOG_OPTIONS } from './catalog-options.js?v=59';
 import { COLORS } from './core.js?v=61';
-import { api } from './store.js?v=62';
-import { photoRowsToJobs, photoLengthStatus } from './photo-import.js?v=61';
+import { api } from './store.js?v=67';
+import { photoRowsToJobs, photoLengthStatus } from './photo-import.js?v=67';
 
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);

@@ -1,15 +1,15 @@
-import { localTransitions, openControl } from './technology-ui.js?v=63';
+import { localTransitions, openControl } from './technology-ui.js?v=67';
 import { calculateProduction, coilLength, isCoilingBrand } from './coiling.js?v=61';
-import { colorLeadFor, estimateColorLead2, journalLead } from './color-lead.js?v=62';
-import { changeButton, editColorRun } from './color-change-ui.js?v=63';
-import { materialOf, materialOptions } from './materials.js?v=61';
-import { applyMarkingSpeed } from './marking.js?v=62';
-import { VALUE_LABELS } from './setup-data.js?v=62';
-import { normalizeDyeSlots, planDyeSlots, EMPTY_DYE } from './dye-slots.js?v=61';
+import { colorLeadFor, estimateColorLead2, journalLead } from './color-lead.js?v=67';
+import { changeButton, editColorRun } from './color-change-ui.js?v=67';
+import { docentoAdvice, materialOf, materialOptions } from './materials.js?v=67';
+import { applyMarkingSpeed } from './marking.js?v=67';
+import { VALUE_LABELS } from './setup-data.js?v=67';
+import { normalizeDyeSlots, planDyeSlots, EMPTY_DYE } from './dye-slots.js?v=67';
 import { COLORS, DEFAULT_RULES, colorName, dyePlan, fmt, number, planDrum, splitterFor } from './core.js?v=61';
-import { MAX_DRUMS, parseJobLengths, scheduleJobs, recommendOrder, moveDrum, planSummary, drumStatus, setDrumStatus, productionSummary, journalNumbers, lastJournalNumber, nextDrumStatus } from './planner.js?v=61';
-import { CATALOG_CABLES, optionFor, selectionFor } from './catalog-base.js?v=61';
-import { shiftSettings, coreClass, conductorRequirements, estimateShift, requiredTools } from './plan-resources.js?v=61';
+import { MAX_DRUMS, parseJobLengths, scheduleJobs, recommendOrder, moveDrum, planSummary, drumStatus, setDrumStatus, productionSummary, journalNumbers, lastJournalNumber, nextDrumStatus } from './planner.js?v=67';
+import { CATALOG_CABLES, optionFor, selectionFor } from './catalog-base.js?v=67';
+import { shiftSettings, coreClass, conductorRequirements, estimateShift, requiredTools } from './plan-resources.js?v=67';
 
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -122,10 +122,17 @@ export function restorePlanner(saved, state) {
   else state.drums = validDrums(state.drums);
   const seen = new Set();
   for (const drum of state.drums) { if (seen.has(drum.id)) drum.id = crypto.randomUUID(); seen.add(drum.id); }
-  state.previousPlan = saved?.previousPlan && Array.isArray(saved.previousPlan.drums) ? {
-    drums: validDrums(saved.previousPlan.drums), planJobs: restoreJobs(saved.previousPlan.planJobs), manualOrder: saved.previousPlan.manualOrder === true,
-    reason: ['clear', 'status', 'edit'].includes(saved.previousPlan.reason) ? saved.previousPlan.reason : 'edit'
+  const restoreSnapshot = plan => plan && Array.isArray(plan.drums) ? {
+    drums: validDrums(plan.drums), planJobs: restoreJobs(plan.planJobs), manualOrder: plan.manualOrder === true,
+    reason: ['clear', 'status', 'edit'].includes(plan.reason) ? plan.reason : 'edit'
   } : null;
+  state.previousPlan = restoreSnapshot(saved?.previousPlan);
+  state.clearedPlan = restoreSnapshot(saved?.clearedPlan);
+  // Older workbooks stored clear and undo in a single slot.
+  if (state.previousPlan?.reason === 'clear') {
+    state.clearedPlan = state.previousPlan;
+    state.previousPlan = null;
+  }
 }
 
 export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCableInfo, onCompleted }) {
@@ -212,7 +219,7 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
     const mode = requestedMode(drum);
     const key = JSON.stringify([drum.cableId, drum.section, drum.color, drum.finalDiameter, mode, drum.coreClass, drum.marking === true, materialOf(drum.material)]);
     if (!setupCache.has(key)) {
-      const info = applyMarkingSpeed(getSetup(drum.cableId, drum.section, drum.color, drum.finalDiameter, mode, false, drum.coreClass, materialOf(drum.material)), drum.marking);
+      const info = applyMarkingSpeed(getSetup(drum.cableId, drum.section, drum.color, drum.finalDiameter, mode, false, drum.coreClass, materialOf(drum.material), drum.marking === true), drum.marking);
       setupCache.set(key, info);
     }
     return setupCache.get(key);
@@ -252,7 +259,7 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
     // to the last known dual-extruder requirement; threads break that context.
     let mountedSplitter = null;
     for (let pos = i; pos >= 0; pos--) {
-      const earlier = state.drums[pos];
+      const earlier = pos === i ? drum : state.drums[pos];
       if (isThread(earlier.cableId)) break;
       const earlierInfo = setup(earlier);
       mountedSplitter = splitterFor(earlier.color, earlierInfo.mode, earlierInfo.noDye);
@@ -416,8 +423,8 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
     $('plan-order-status').hidden = !state.planDirty && !state.manualOrder;
     $('plan-order-status').textContent = state.planDirty ? 'Завдання змінено — онови чергу' : 'Ручний порядок';
     $('undo-plan').hidden = !state.previousPlan;
-    $('restore-cleared-plan').hidden = !state.previousPlan;
-    $('restore-cleared-plan').textContent = state.previousPlan?.reason === 'clear' ? 'Повернути очищену чергу' : 'Скасувати дію';
+    $('restore-cleared-plan').hidden = !state.clearedPlan;
+    $('undo-menu').hidden = !state.previousPlan;
     $('restore-plan-order').disabled = pending.length < 2;
     $('clear-plan').disabled = !state.drums.length;
     $('copy-plan').disabled = $('print-plan').disabled = !state.drums.length;
@@ -476,7 +483,10 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
       <button class="edit-row" type="button" aria-label="Редагувати: ${label}" data-action="edit" aria-haspopup="dialog">⋯</button>
     </article>`;
   }
+  let draft = null;
   editDialog.addEventListener('close', () => {
+    if (editDialog.open) return;
+    draft = null;
     // The invoking row or player button may have been redrawn during editing.
     if (document.activeElement !== document.body || $('view-plan').hidden) return;
     const id = editor.querySelector('[data-drum]')?.dataset.drum;
@@ -484,25 +494,28 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
     const button = row?.getClientRects().length ? row : panel.querySelector('[data-player="edit"]');
     button?.focus({ preventScroll: true });
   });
-  function openEditor(i) {
-    const drum = state.drums[i];
-    if (!drum) return;
+  function openEditor(i, added = null) {
+    const original = added ?? state.drums[i];
+    if (!original) return;
+    const drum = copy(original);
+    draft = { drum, index: i, added: !!added };
     const locked = drumStatus(drum) === 'queued' ? '' : 'disabled';
     const journal = numbering.get(drum.id);
-    $('drum-dialog-title').textContent = 'Барабан ' + (journal == null ? i + 1 : '№' + journal);
+    $('drum-dialog-title').textContent = added ? 'Новий барабан' : 'Барабан ' + (journal == null ? i + 1 : '№' + journal);
     const modeField = `<label class="drum-mode-picker" data-mode-picker ${modePicker(drum) ? '' : 'hidden'}>Екструдери<select data-field="mode" ${locked}><option value="" ${!drum.mode ? 'selected' : ''}>Авто</option><option value="single" ${drum.mode === 'single' ? 'selected' : ''}>1</option><option value="dual" ${drum.mode === 'dual' ? 'selected' : ''}>2</option></select></label><label data-class-picker ${isThread(drum.cableId) ? 'hidden' : ''}>Клас жили<select data-field="coreClass" ${locked}>${classOptions(drum.coreClass)}</select></label>`;
     editor.innerHTML = `<div class="drum-fields" data-drum="${esc(drum.id)}">
       ${locked ? '<p class="notice">Щоб змінити параметри, поверни барабан до черги.</p>' : ''}
       <div class="form-grid"><label>Провід<select data-field="cableId" ${locked}>${options(drum.cableId)}</select></label><label ${isThread(drum.cableId) ? 'hidden' : ''}>Переріз, мм²<select data-field="section" ${locked}>${sections(drum.cableId, drum.section)}</select></label><label data-diameter-picker ${isThread(drum.cableId) ? '' : 'hidden'}>Фінальний діаметр, мм<input data-field="finalDiameter" inputmode="decimal" maxlength="12" value="${esc(drum.finalDiameter)}" placeholder="Із завдання" ${locked}></label><label data-color-picker ${isThread(drum.cableId) ? 'hidden' : ''}>Колір<select data-field="color" ${locked}>${colorOptions(drum.color)}</select></label>${modeField}<label>Пластик<select data-field="material" ${locked}>${materialOptions(drum.material)}</select></label><label>Потрібна довжина, м<input data-field="length" inputmode="numeric" value="${esc(drum.length)}" maxlength="20" ${locked}></label><label>Примітка до барабана<input data-field="name" maxlength="80" value="${esc(drum.name)}"></label><label>Пробій / з’єднання, м<input data-field="breakdowns" maxlength="4002" placeholder="3682; 9240" value="${esc(combinedMarks(drum))}"></label></div><p class="quiet">Пробої та з’єднання вказуй за загальним лічильником у метрах, через крапку з комою.</p>
-      <div data-output="${esc(drum.id)}">${productionDetails(drum, result(drum, i))}</div>
-      <div class="order-controls">
+      <p class="error" role="alert" data-editor-error></p><div data-output="${esc(drum.id)}">${productionDetails(drum, result(drum, i))}</div>
+      <div class="order-controls" ${added ? 'hidden' : ''}>
         <button type="button" class="secondary" data-action="up" ${neighborIndex(i, -1) < 0 ? 'disabled' : ''}>↑ Вгору</button>
         <button type="button" class="secondary" data-action="down" ${neighborIndex(i, 1) < 0 ? 'disabled' : ''}>↓ Вниз</button>
+        <button type="button" class="secondary" data-action="info">Налаштування лінії</button>
         <button type="button" class="danger" data-action="remove">Прибрати</button>
       </div>
       <div class="actions">
-        <button type="button" class="secondary" data-action="info">Налаштування лінії</button>
-        <button type="button" class="primary" data-close="drum-dialog">Готово</button>
+        <button type="button" class="secondary" data-close="drum-dialog">Скасувати</button>
+        <button type="button" class="primary" data-action="save">Готово</button>
       </div>
     </div>`;
     editDialog.showModal();
@@ -550,6 +563,8 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
     const splitter = thread || info.mode === 'unknown' ? 'Уточни' : info.mode === 'single' ? 'Будь-який' : drum.color === 'yellow-green' ? 'Смугастий' : 'Звичайний';
     const warnings = new Set([...r.errors, ...r.warnings, ...(info.warnings ?? [])]);
     if (info.speedWarning) warnings.add(info.speedWarning);
+    const advice = docentoAdvice(info.material, info.effective?.extruder1);
+    if (advice) warnings.add(advice);
     if (drum.marking) warnings.add('Маркування · увімкни принтер. Швидкість до 150 м/хв.');
     const change = !r.errors.length && r.transition;
     const setupNotes = [];
@@ -668,22 +683,29 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
     renderSummary(); renderPlayer(); setPane(activePane);
     queue.innerHTML = state.drums.map(cardMarkup).join('') ||
       `<div class="empty-queue"><h2>Черга порожня</h2><p>Підготуй завдання або додай один барабан.</p>
-        ${state.previousPlan?.reason === 'clear' ? '<button type="button" class="secondary" data-undo-clear>Повернути очищену чергу</button>' : ''}
+        ${state.clearedPlan ? '<button type="button" class="secondary" data-undo-clear>Повернути очищену чергу</button>' : ''}
         ${state.jobs.some(job => job.lengthsText) ? '<button class="secondary" type="button" data-generate-queue>Скласти із завдання</button>' : ''}</div>`;
   }
   function renderOutputs() {
     renderQueue();
-    const edited = editor.querySelector('[data-drum]');
-    if (!edited || !editDialog.open) return;
-    const i = state.drums.findIndex(d => d.id === edited.dataset.drum);
-    if (i >= 0) edited.querySelector('[data-output]').innerHTML = productionDetails(state.drums[i], result(state.drums[i], i));
+    if (draft && editDialog.open) previewDraft();
+  }
+  function previewDraft() {
+    const { drum, index } = draft;
+    const error = editor.querySelector('[data-editor-error]');
+    if (error) error.textContent = '';
+    const output = editor.querySelector('[data-output]');
+    if (output) output.innerHTML = productionDetails(drum, result(drum, index));
   }
   function render() {
     $('plan-title').textContent = 'План барабанів';
     renderJobs(); renderQueue();
     revealSelection();
   }
-  function savePrevious(reason = 'edit') { state.previousPlan = copy({ drums: state.drums, planJobs: state.planJobs, manualOrder: state.manualOrder, reason }); }
+  function snapshot(reason) {
+    return copy({ drums: state.drums, planJobs: state.planJobs, manualOrder: state.manualOrder, reason });
+  }
+  function savePrevious(reason = 'edit') { state.previousPlan = snapshot(reason); }
   function reordered(id, targetIndex, focus = false) {
     const from = state.drums.findIndex(d => d.id === id);
     if (from < 0 || from === targetIndex) return;
@@ -769,11 +791,13 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
   $('restore-plan-order').addEventListener('click', () => {
     savePrevious(); state.drums = recommendOrder(state.drums, { slots: state.dyeSlots }); state.manualOrder = false; persist(); renderQueue(); haptic();
   });
-  function undo() {
-    if (!state.previousPlan) return;
-    const previous = state.previousPlan;
+  function restoreQueue(cleared = false) {
+    const previous = cleared ? state.clearedPlan : state.previousPlan;
+    if (!previous) return;
+    if (cleared && state.drums.length && !window.confirm('Замінити поточну чергу очищеною? Поточну можна буде повернути через «Скасувати дію».')) return;
+    state.previousPlan = cleared && state.drums.length ? snapshot('edit') : null;
+    if (cleared) state.clearedPlan = null;
     state.drums = previous.drums; state.planJobs = previous.planJobs; state.manualOrder = previous.manualOrder;
-    state.previousPlan = null;
     state.planDirty = JSON.stringify(state.jobs) !== JSON.stringify(state.planJobs);
     persist(); renderQueue(); toast(previous.reason === 'clear' ? 'Чергу повернуто.' : 'Дію скасовано.');
   }
@@ -782,25 +806,23 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
     if (changed) persist();
     return changed;
   }
-  $('undo-plan').addEventListener('click', undo);
-  $('restore-cleared-plan').addEventListener('click', undo);
+  for (const id of ['undo-plan', 'undo-menu']) $(id).addEventListener('click', () => restoreQueue());
+  $('restore-cleared-plan').addEventListener('click', () => restoreQueue(true));
   $('clear-plan').addEventListener('click', () => {
     if (!state.drums.length || !window.confirm('Очистити всю чергу? Завдання залишиться.')) return;
-    savePrevious('clear'); state.drums = []; state.planJobs = []; state.manualOrder = false; state.planDirty = false;
+    state.clearedPlan = snapshot('clear'); state.previousPlan = null;
+    state.drums = []; state.planJobs = []; state.manualOrder = false; state.planDirty = false;
     persist(); renderQueue(); toast('Чергу очищено.');
   });
   $('add-drum').addEventListener('click', () => {
     if (state.drums.length >= MAX_DRUMS) return toast(`У плані вже ${MAX_DRUMS} барабанів.`);
-    savePrevious(); state.drums.push({ id: crypto.randomUUID(), jobId: '', cableId: state.cableId, section: state.section, color: state.color, length: '15000', name: '', breakdowns: '', status: 'queued', ...preference(state, state.cableId), ...(isThread(state.cableId) ? { finalDiameter: String(state.finalDiameter ?? '') } : {}) });
-    playerId = state.drums.at(-1).id;
-    state.manualOrder = true; persist(); renderQueue();
-    selectDrum(state.drums.length - 1);
-    openEditor(state.drums.length - 1);
+    openEditor(state.drums.length, { id: crypto.randomUUID(), jobId: '', cableId: state.cableId, section: state.section, color: state.color, length: '15000', name: '', breakdowns: '', status: 'queued', ...preference(state, state.cableId), ...(isThread(state.cableId) ? { finalDiameter: String(state.finalDiameter ?? '') } : {}) });
   });
   editor.addEventListener('input', event => {
     const card = event.target.closest('[data-drum]'), field = event.target.dataset.field;
     if (!card || !field) return;
-    const drum = state.drums.find(d => d.id === card.dataset.drum);
+    if (!draft || draft.drum.id !== card.dataset.drum) return;
+    const { drum } = draft;
     drum[field] = field === 'section' ? Number(event.target.value) : field === 'coiling' ? event.target.value === 'true' : event.target.value;
     if (field === 'breakdowns') delete drum.joints;
     if (field === 'material' && !materialOf(drum.material)) delete drum.material;
@@ -818,7 +840,7 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
       card.querySelector('[data-field="coreClass"]').value = String(coreClass(drum.coreClass) ?? '');
     }
     if (field === 'cableId' || field === 'color') card.querySelector('[data-mode-picker]').hidden = !modePicker(drum);
-    state.manualOrder = true; persist(); renderOutputs();
+    previewDraft();
   });
   function report(drum) {
     onCompleted?.(drum, setup(drum), numbering.get(drum.id));
@@ -839,12 +861,43 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
   }
   function drumAction(event) {
     if (event.target.closest('[data-generate-queue]')) { prepare(); generate(); return; }
-    if (event.target.closest('[data-undo-clear]')) return undo();
+    if (event.target.closest('[data-undo-clear]')) return restoreQueue(true);
     const button = event.target.closest('[data-action]');
     if (!button || button.disabled) return;
-    const i = state.drums.findIndex(d => d.id === button.closest('[data-drum]').dataset.drum);
-    if (i < 0) return;
+    const id = button.closest('[data-drum]').dataset.drum;
+    const i = state.drums.findIndex(d => d.id === id);
     const action = button.dataset.action;
+    if (draft?.drum.id === id && editDialog.open) {
+      const { drum, added } = draft;
+      const changed = added || JSON.stringify(drum) !== JSON.stringify(state.drums[i]);
+      if (action === 'save') {
+        if (!added && i < 0) return;
+        if (!changed) return editDialog.close();
+        const error = editor.querySelector('[data-editor-error]');
+        const invalid = message => {
+          error.textContent = message;
+          error.scrollIntoView({ block: 'nearest' });
+        };
+        const length = number(drum.length);
+        if (!Number.isSafeInteger(length) || length <= 0) return invalid('Вкажи довжину в цілих метрах.');
+        if (isThread(drum.cableId) && drum.finalDiameter && !(number(drum.finalDiameter) > 0)) return invalid('Перевір діаметр.');
+        const errors = result(drum, draft.index).errors;
+        if (errors.length) return invalid(errors[0]);
+        savePrevious();
+        if (added) { state.drums.push(drum); playerId = id; }
+        else state.drums[i] = drum;
+        state.manualOrder = true;
+        editDialog.close(); persist(); renderQueue();
+        if (added) selectDrum(state.drums.length - 1);
+        return;
+      }
+      if (changed && action !== 'remove') {
+        const output = editor.querySelector('[data-editor-error]');
+        output.textContent = 'Збережи зміни кнопкою «Готово» або скасуй їх перед іншою дією.';
+        return;
+      }
+    }
+    if (i < 0) return;
     if (action === 'cycle-status') return cycleStatus(i);
     if (action === 'select') return selectDrum(i);
     if (action === 'edit') return openEditor(i);
@@ -956,7 +1009,7 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
         return `<article><h3>${journal == null ? i + 1 : '№' + journal} · ${esc(drumTitle(d))} · ${esc(streamLabel(d))} · ${fmt(d.length)} м · ${statusLabels[drumStatus(d)]}</h3>
           <p>${esc(d.name)} ${esc(d.material)} ${d.marking ? 'Маркування · до 150 м/хв' : ''} ${v('workingSpeed')} м/хв · №1 ${v('extruder1')} / №2 ${info.mode === 'single' ? 'вимкнено' : v('extruder2')} об/хв · ${isThread(d.cableId) ? '' : 'SIKORA ' + v('sikoraWire') + ' / ' + v('sikoraOuter') + ' мм · '}Дорн ${v('dorn')} мм · Матриця ${v('matrix')} мм</p>
           <p>На екрані <b>${r.target > 0 ? fmt(r.target) + ' м' : 'Уточни'}</b> ${r.transition && restart !== null ? ' · перекидання ' + fmt(restart) + ' м' : ''}</p>
-          ${productionDetails(d,r)}${r.warnings.concat(info.warnings ?? [],info.speedWarning || []).map(w => `<p>${esc(w)}</p>`).join('')}
+          ${productionDetails(d,r)}${r.warnings.concat(info.warnings ?? [],info.speedWarning || [], docentoAdvice(info.material, info.effective?.extruder1) || []).map(w => `<p>${esc(w)}</p>`).join('')}
           ${instructions(d,i,r)}</article>`;
       }).join('');
   });

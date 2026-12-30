@@ -1,4 +1,4 @@
-import { compatibleMaterial } from './materials.js?v=61';
+import { compatibleMaterial } from './materials.js?v=67';
 import { positive, firstSpeed, secondSpeed } from './core.js?v=61';
 
 export const THREAD_DORN = .95;
@@ -138,7 +138,7 @@ export function threadSetup({ option, card, row, base, stored, catalog, color, f
     confidence: settings.confidence, reason: settings.reason, anchors: settings.anchors, borrowedFrom: [], fieldAnchors: {},
     rpmWorkingSpeed: settings.rpmWorkingSpeed, rpmSpeedBasis: { extruder1: settings.rpmWorkingSpeed }, knownMaxSpeed: settings.knownMaxSpeed });
   return {
-    option, card, row, base, mode: 'single', normalMode: 'single', noDye: true, color,
+    option, card, row, base, mode: 'single', normalMode: 'single', noDye: true, color, material,
     finalDiameter: settings.finalDiameter, knownMaxSpeed: settings.knownMaxSpeed,
     rpmWorkingSpeed: settings.rpmWorkingSpeed, rpmSpeedBasis: { extruder1: settings.rpmWorkingSpeed },
     stored: { ...base, ...stored, baseId: base.id, optionId: option.id, mode: 'single', color: 'all', finalDiameter: settings.finalDiameter,

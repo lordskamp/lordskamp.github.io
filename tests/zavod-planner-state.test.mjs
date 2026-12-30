@@ -18,6 +18,48 @@ const oldDrum = (overrides = {}) => ({
   id: 'old-drum', color: 'blue', length: '15000', name: 'Барабан № 27', breakdowns: '3682; 9240', ...overrides
 });
 
+test('clear → add → remove preserves the independent cleared queue, even after reload', () => {
+  const state = { ...initialState(), color: 'blue', rules: { ...DEFAULT_RULES } };
+  restorePlanner({ drums: [
+    oldDrum({ id:'done', status:'done', journalNumber:38 }),
+    oldDrum({ id:'active', status:'active', journalNumber:39 }),
+    oldDrum({ id:'queued', status:'queued' })
+  ], manualOrder:true }, state);
+  const original = structuredClone(state.drums);
+  withPlannerHarness(state, ({ element, clickAction }) => {
+    globalThis.window.confirm = () => true;
+    element('clear-plan').listeners.get('click')();
+    const add = element('add-drum').listeners.get('click');
+    add();
+    const id = element('drum-editor').innerHTML.match(/data-drum="([^"]+)"/)[1];
+    assert.equal(state.drums.length,0);
+    clickAction(id,'save');
+    assert.equal(state.drums.length,1);
+    clickAction(id,'edit');
+    clickAction(id,'remove');
+    assert.equal(state.drums.length,0);
+    assert.deepEqual(state.clearedPlan.drums,original);
+    assert.equal(state.previousPlan.drums[0].id,id);
+    assert.equal(element('restore-cleared-plan').hidden,false);
+  });
+  const restored = { ...initialState(), rules:{ ...DEFAULT_RULES } };
+  restorePlanner(JSON.parse(JSON.stringify(state)),restored);
+  withPlannerHarness(restored, ({element}) => {
+    element('undo-menu').listeners.get('click')();
+    const replacement = structuredClone(restored.drums);
+    assert.equal(replacement.length,1);
+    globalThis.window.confirm = () => false;
+    const restore = element('restore-cleared-plan').listeners.get('click');
+    restore();
+    assert.deepEqual(restored.drums,replacement);
+    globalThis.window.confirm = () => true;
+    restore();
+    assert.deepEqual(restored.drums,original);
+    assert.equal(restored.clearedPlan,null);
+    assert.deepEqual(restored.previousPlan.drums,replacement);
+  });
+});
+
 function withPlannerHarness(state, run, getSetup = () => ({ mode: 'dual', stored: {} })) {
   const previousDocument = globalThis.document, previousWindow = globalThis.window, elements = new Map();
   const element = id => {
@@ -296,12 +338,16 @@ test('new jobs repeat the previous task while manually added drums use the main 
   state.modePreferences[globalCable.id] = 'dual';
   assert.equal(syncPlannerSelection(state), false);
   assert.equal(state.jobs[0].mode, 'single');
-  withPlannerHarness(state, ({ element }) => {
+  withPlannerHarness(state, ({ element, clickAction }) => {
     element('add-job').listeners.get('click')();
     assert.equal(state.jobs[1].mode, 'single');
     assert.equal(state.jobs[1].lengthsText, '15');
     assert.notEqual(state.jobs[1].id, state.jobs[0].id);
+    const original = structuredClone(state.drums);
     element('add-drum').listeners.get('click')();
+    assert.deepEqual(state.drums, original);
+    const id = element('drum-editor').innerHTML.match(/data-drum="([^"]+)"/)[1];
+    clickAction(id, 'save');
     assert.equal(state.drums.at(-1).mode, 'dual');
   });
   const restored = initialState();
@@ -340,15 +386,21 @@ test('drum mode controls are only available for adjustable colours and editing t
     oldDrum({ id: 'thread', cableId: 'thread-bundle', section: 1, color: 'white', name: '', breakdowns: '' })
   ];
   const state = { ...initialState(), rules: { ...DEFAULT_RULES }, jobs: [], planJobs: [], drums };
-  withPlannerHarness(state, ({ planner, element, edit }) => {
+  withPlannerHarness(state, ({ planner, element, edit, clickAction }) => {
     planner.renderQueue();
     const html = drums.map(drum => edit(drum.id)).join('');
     assert.equal((html.match(/data-mode-picker hidden/g) || []).length, 3);
     assert.equal((html.match(/data-mode-picker >Екструдери/g) || []).length, 1);
     const change = value => element('drum-editor').listeners.get('input')({ target: { dataset: { field: 'mode' }, value, closest: () => ({ dataset: { drum: 'brown' } }) } });
-    change('single'); assert.equal(state.drums[0].mode, 'single');
-    change('dual'); assert.equal(state.drums[0].mode, 'dual');
-    change(''); assert.equal(Object.hasOwn(state.drums[0], 'mode'), false);
+    for (const mode of ['single', 'dual', '']) {
+      const before = structuredClone(state.drums);
+      clickAction('brown', 'edit');
+      change(mode);
+      assert.deepEqual(state.drums, before);
+      clickAction('brown', 'save');
+      assert.equal(state.drums[0].mode, mode || undefined);
+      assert.deepEqual(state.drums.slice(1), before.slice(1));
+    }
   }, (id, section, color, diameter, mode) => ({ mode: mode ?? 'dual', noDye: id === 'thread-bundle', stored: {}, effective: { matrix: 3 } }));
 });
 
@@ -754,9 +806,10 @@ test('a cleared queue restores its full previous work and a valid undo reason af
   restorePlanner(saved, state);
 
   assert.deepEqual(state.drums, []);
-  assert.deepEqual(state.previousPlan, saved.previousPlan);
-  assert.ok(state.previousPlan.drums.every(drum => drum.jobId === state.previousPlan.planJobs[0].id));
-  state.previousPlan.drums[0].status = 'queued';
+  assert.equal(state.previousPlan, null);
+  assert.deepEqual(state.clearedPlan, saved.previousPlan);
+  assert.ok(state.clearedPlan.drums.every(drum => drum.jobId === state.clearedPlan.planJobs[0].id));
+  state.clearedPlan.drums[0].status = 'queued';
   assert.equal(saved.previousPlan.drums[0].status, 'done', 'undo work is independent from the saved snapshot');
 
   const invalidReasonState = initialState();

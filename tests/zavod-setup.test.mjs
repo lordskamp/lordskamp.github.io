@@ -133,7 +133,7 @@ test('forecast RPM is primary when it matches the selected speed and practical v
   assert.equal(result.sources.workingSpeed, 'reference');
   assert.deepEqual(result.stages, { first: 80, second: 260, working: 450, source: 'reference' });
   assert.deepEqual(metricValues(result, 'extruder1').map(item => [item.source,item.value]), [['forecast',64.4]]);
-  assert.deepEqual(VALUE_LABELS, { practical: 'Практичні', reference: 'Довідкові', forecast: 'Прогнозовані', manual: 'Орієнтовно · за твоєю швидкістю', rule: 'За налаштуванням' });
+  assert.deepEqual(VALUE_LABELS, { entered: 'Введено вручну', practical: 'Практичні', reference: 'Довідкові', forecast: 'Прогнозовані', manual: 'Орієнтовно · за твоєю швидкістю', rule: 'За налаштуванням' });
 });
 
 test('PV3 pairs supply dual RPM without becoming practical single-extruder RPM', () => {

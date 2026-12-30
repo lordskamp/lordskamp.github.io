@@ -3,7 +3,7 @@ import test from 'node:test';
 import { optionFor } from '../Zavod/catalog-base.js';
 import { BYPASS_TRIALS, DECEMBER_NOTES, bypassTurns, colorLeadFor, journalLead, estimateColorLead1, estimateColorLead2 } from '../Zavod/color-lead.js';
 import { changeButton } from '../Zavod/color-change-ui.js';
-import { colorName, firstColorPoint } from '../Zavod/core.js';
+import { colorName, firstColorPoint, planDrum } from '../Zavod/core.js';
 import { applyMarkingSpeed } from '../Zavod/marking.js';
 import { measurementRecords } from '../Zavod/measurement-input.js';
 import { productionSpeed } from '../Zavod/plan-resources.js';
@@ -11,10 +11,102 @@ import { setupFor } from '../Zavod/setup-data.js';
 import { speedKey, speedSetup } from '../Zavod/speed-override.js';
 import { baseline, csv } from '../Zavod/store.js';
 import { compareLead } from '../Zavod/technology-ui.js';
+import { docentoAdvice } from '../Zavod/materials.js';
+import { lineReading, applyLineReading } from '../Zavod/line-run.js';
 
 const cat = baseline(), option = optionFor('vvgng-p');
 const select = (material, catalog = cat) => setupFor(option.id, 1.5, catalog, 'blue', { mode: 'dual', allowColorOverride: true, material });
 const near = (a,b) => assert.ok(Math.abs(a-b) < 1e-8, `${a} ≠ ${b}`);
+
+test('ПВС 1.5 Docento E2 is measured from the stop, including in the drum plan', () => {
+  const input = { optionId:'pvs-380--pvs', section:1.5, material:'Docento', speed:300, rpm:100 };
+  const lead = estimateColorLead2(input);
+  assert.deepEqual([lead.value,lead.source,lead.basis],[2200,'practical','stop']);
+  near(lead.turns, 2200 / 3);
+  assert.deepEqual(firstColorPoint(15000,150,lead.value,lead.basis),{stopAt:14850,at:12650});
+  const drum = { cableId:input.optionId, section:1.5, color:'yellow-green', length:15000, mode:'dual' };
+  const plan = planDrum(drum,{...drum,color:'blue'},'dual',{lead2:lead.value,leadBasis2:lead.basis});
+  assert.equal(plan.events.find(e=>e.extruder === 2).at,12650);
+  assert.match(changeButton(lead,15000,150), /12\s?650.*За 2\s?200 м до стопу.*Практичний замір/);
+  const scaled = estimateColorLead2({...input,speed:240,rpm:80});
+  assert.deepEqual([scaled.turns,scaled.value,scaled.source,scaled.confidence],[733,2199,'forecast','low']);
+  const changed = estimateColorLead2({...input,speed:240});
+  near(changed.rawTurns, .8 * lead.turns + .2 * bypassTurns(2));
+  assert.equal(changed.value, Math.floor(Math.floor(changed.rawTurns) * 2.4));
+  for (const other of [{optionId:'pvs-380--shvvp'},{optionId:undefined},{section:2.5},{material:null},{material:'Padana'},{material:'PPI'}]) {
+    const result = estimateColorLead2({...input,...other});
+    assert.deepEqual([result.value,result.source],[1860,'forecast']);
+  }
+  assert.equal(estimateColorLead2({...input,mode:'single'}).value,null);
+  assert.equal(estimateColorLead2({...input,practicalLead:0,basis:'end'}).value,0);
+});
+
+test('ПВС keeps the actual 63/100 pair with a Docento recommendation and the legacy end observation', () => {
+  const id = 'pvs-380--pvs';
+  const setup = (material, catalog = cat) => setupFor(id,1.5,catalog,'yellow-green',{material});
+  const info = setup('Docento');
+  const pair = row => [row.workingSpeed,row.extruder1,row.extruder2,row.colorLead2];
+  assert.deepEqual(pair(info.practical),[300,63,100,2200]);
+  assert.equal(info.practical.colorLead1,null);
+  assert.deepEqual(pair(info.effective),[300,63,100,2200]);
+  assert.equal(info.effective.sikoraOuter,2.87);
+  assert.equal(setup(null).effective.sikoraOuter,2.8);
+  assert.equal(info.colorLeads[1].source,'practical');
+  assert.equal(firstColorPoint(15000,150,info.colorLeads[1].value,info.colorLeads[1].basis).at,12650);
+  const trial = colorLeadFor(info,2,{speed:300,rpm1:63,rpm2:100});
+  assert.deepEqual([trial.value,trial.source,trial.basis],[2200,'practical','stop']);
+  const legacy = setup(null);
+  assert.deepEqual(pair(legacy.effective),[400,81,118,2000]);
+  assert.equal(legacy.colorLeads[1].basis,'end');
+  assert.equal(setup('Padana').practical.workingSpeed,400);
+  const newer = {...info.stored, updatedAt:'2026-12-30', maxSpeed:270, extruder1:55, extruder2:90, colorLead2:2100};
+  const updated = setup('Docento',{...cat,calibrations:[newer]});
+  assert.deepEqual(pair(updated.effective),[270,55,90,2100]);
+  assert.equal(updated.colorLeads[1].source,'practical');
+});
+
+test('manual screw readings are paired with the current speed, with only entered fields saved', () => {
+  const info = setupFor('pvs-380--pvs',1.5,cat,'yellow-green',{material:'Docento'});
+  const before = structuredClone(info.effective);
+  const run = lineReading(info,false,{ speed:'300', rpm1:'', rpm2:'102,5', sikoraOuter:'' });
+  assert.deepEqual([run.material,run.speed,run.rpm1,run.rpm2,run.sikoraOuter],['Docento',300,null,102.5,null]);
+  assert.equal(run.colorLead2,undefined);
+  const temporary = applyLineReading(info,run,false);
+  assert.equal(temporary.sources.extruder2,'entered');
+  assert.equal(temporary.practical.extruder2,100);
+  assert.deepEqual([temporary.effective.extruder1,temporary.effective.colorLead1,temporary.effective.colorLead2],[63,747,2154]);
+  assert.equal(temporary.colorLeads[1].source,'forecast');
+  const saved = applyLineReading(info,{...run,time:'2026-12-30T12:00:00Z'},false);
+  assert.equal(saved.sources.extruder2,'practical');
+  assert.equal(saved.practical.extruder2,102.5);
+  assert.equal(saved.stored.fieldSources.extruder2.speed,300);
+  assert.equal(applyLineReading(info,run,true),info);
+  for (const other of [select('Docento'),{...info,material:null},{...info,mode:'single'},{...info,coreClass:4}]) {
+    assert.equal(applyLineReading(other,run,false),other);
+  }
+  const changed = applyLineReading(info,lineReading(info,false,{speed:240,rpm1:'65,5'}),false);
+  assert.deepEqual([changed.effective.extruder1,changed.effective.extruder2,changed.colorLeads[1].speed],[65.5,80,240]);
+  assert.equal(changed.sources.extruder2,'manual');
+  assert.deepEqual(info.effective,before);
+  const diameter = applyLineReading(info,lineReading(info,false,{speed:300,rpm2:100,sikoraOuter:'2,8'}),false);
+  assert.equal(diameter.colorLeads[1].source,'forecast');
+  assert.equal(diameter.effective.sikoraOuter,2.8);
+  assert.equal(diameter.effective.matrix,info.effective.matrix);
+});
+
+test('Docento advice never blocks entry, marking and missing fields still matter', () => {
+  const info = select('Docento');
+  assert.match(docentoAdvice(info.material,63),/рекомендовано/);
+  assert.equal(docentoAdvice(info.material,60),'');
+  assert.equal(docentoAdvice('PPI',75),'');
+  assert.equal(lineReading(info,true,{speed:150,rpm1:70}).rpm1,70);
+  assert.throws(()=>lineReading(info,true,{speed:151,rpm1:70}),/150/);
+  for (const rpm1 of [null,'',' ','-1','0','34/50','NaN','53,1.3','100001']) {
+    assert.throws(()=>lineReading(info,false,{speed:300,rpm1}));
+  }
+  assert.throws(()=>lineReading(info,false,{speed:'',rpm1:50}));
+  assert.equal(lineReading({...info,mode:'single'},false,{speed:300,rpm1:61,rpm2:99}).rpm2,null);
+});
 
 test('bypass samples represent first appearance, one corrected observation at 67, no imputed plastics', () => {
   assert.deepEqual(BYPASS_TRIALS.map(r => [r.extruder, r.material, r.rpm, r.seconds]), [
@@ -54,16 +146,16 @@ test('E2 stop anchor reproduces 2300 while estimates round down and taper the by
   assert.equal(colorLeadFor(info,2).value,2300);
 });
 
-test('ВВГнг-П 1,5 uses the active pair and the Docento limit scales the whole line without modifying source values', () => {
+test('ВВГнг-П 1,5 uses the active pair and Docento only adds advice without modifying source values', () => {
   const before = structuredClone(cat), raw = select(null), doc = select('Docento'), padana = select('Padana'), ppi = select('PPI');
   const values = ({effective:e}) => [e.workingSpeed,e.extruder1,e.extruder2,e.colorLead1,e.colorLead2];
   assert.deepEqual(values(raw),[800,140,195,834,2186]);
-  assert.deepEqual(values(doc),[342.8,60,83.6,896,2185]);
+  assert.deepEqual(values(doc),[800,140,195,897,2186]);
   assert.deepEqual(values(padana),[800,140,195,1188,2186]);
   assert.deepEqual(values(ppi),values(raw));
   assert.deepEqual([doc.practical.workingSpeed,doc.practical.extruder1,doc.practical.extruder2],[800,140,195]);
-  assert.equal(productionSpeed(doc).value,342.8);
-  assert.ok(speedSetup(doc,343).error);
+  assert.equal(productionSpeed(doc).value,800);
+  assert.equal(speedSetup(doc,400).info.effective.extruder1,70);
   assert.equal(speedSetup(doc,200).info.effective.extruder1,35);
   const marked = applyMarkingSpeed(doc,true);
   assert.deepEqual(values(marked).slice(0,3),[150,26.3,36.6]);
@@ -121,16 +213,16 @@ test('applied history matches material, mode, screw and speed separately, retain
   assert.equal(records[1].material,undefined);
 });
 
-test('a Docento run above 60 remains a measurement while working values are scaled and re-estimated', () => {
+test('a Docento run above 60 remains a measurement without reducing working speed', () => {
   const row = { baseId:select(null).base.id, optionId:option.id, section:1.5, origin:'measurement', mode:'dual', id:'doc',
     material:'Docento', maxSpeed:320, extruder1:67, extruder2:105, colorLead1:700, leadBasis1:'stop' };
   const info = select('Docento',{...cat, calibrations:[row]});
   assert.equal(row.extruder1,67);
   assert.equal(info.practical.colorLead1,700);
-  assert.equal(info.effective.extruder1,60);
-  assert.equal(info.effective.workingSpeed,286.5);
-  assert.equal(info.colorLeads[0].source,'forecast');
-  assert.notEqual(info.effective.colorLead1,700);
+  assert.equal(info.effective.extruder1,67);
+  assert.equal(info.effective.workingSpeed,320);
+  assert.equal(info.colorLeads[0].source,'practical');
+  assert.equal(info.effective.colorLead1,700);
 });
 
 test('December notes and complete shutdown are not observations of a stop-relative pigment switch', () => {

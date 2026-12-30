@@ -1,8 +1,8 @@
-import { baseFor, optionFor } from './catalog-base.js?v=61';
+import { baseFor, optionFor } from './catalog-base.js?v=67';
 import { colorName, fmt, number } from './core.js?v=61';
-import { api, FIELDS } from './store.js?v=62';
-import { measurementRecords } from './measurement-input.js?v=61';
-import { materialOptions } from './materials.js?v=61';
+import { api, FIELDS } from './store.js?v=67';
+import { measurementRecords } from './measurement-input.js?v=67';
+import { materialOptions } from './materials.js?v=67';
 
 const $ = id => document.getElementById(id);
 const storageKey = 'zavod-completed-reports-v1';

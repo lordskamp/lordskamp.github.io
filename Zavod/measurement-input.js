@@ -1,4 +1,4 @@
-import { materialOf } from './materials.js?v=61';
+import { materialOf } from './materials.js?v=67';
 import { number } from './core.js?v=61';
 
 const NUMERIC_FIELDS = ['extruder1', 'extruder2', 'sikoraWire', 'sikoraOuter', 'dorn', 'matrix', 'maxSpeed', 'colorLead1', 'colorLead2'];

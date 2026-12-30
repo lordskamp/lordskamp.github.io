@@ -1,22 +1,24 @@
-import { initReports } from './reports.js?v=64';
-import { openTechnology, download, comparison } from './technology-ui.js?v=63';
-import { initPhotoImport } from './photo-ui.js?v=63';
-import { CATALOG_CABLES as CABLES, CATALOG_BASES as RECIPES, optionFor, selectionFor, baseFor, recipeIdFor } from './catalog-base.js?v=61';
+import { initReports } from './reports.js?v=67';
+import { openTechnology, download, comparison } from './technology-ui.js?v=67';
+import { initPhotoImport } from './photo-ui.js?v=67';
+import { CATALOG_CABLES as CABLES, CATALOG_BASES as RECIPES, optionFor, selectionFor, baseFor, recipeIdFor } from './catalog-base.js?v=67';
 import { COLORS, DEFAULT_RULES, number, fmt, colorName } from './core.js?v=61';
-import { createPlannerUI, restorePlanner } from './plan-ui.js?v=64';
-import { drumStatus } from './planner.js?v=61';
+import { createPlannerUI, restorePlanner } from './plan-ui.js?v=67';
+import { drumStatus } from './planner.js?v=67';
 import { initTelegram, haptic, openSource, setBackHandler } from './telegram.js?v=59';
-import { FIELDS, catalogArchive, cachedCatalog, loadCatalog, api } from './store.js?v=62';
-import { setupFor, tableSetups, metricValues, VALUE_LABELS } from './setup-data.js?v=62';
+import { FIELDS, catalogArchive, cachedCatalog, loadCatalog, api } from './store.js?v=67';
+import { setupFor, tableSetups, metricValues, VALUE_LABELS } from './setup-data.js?v=67';
 import { SOURCE_ANNOTATIONS } from './reference-data.js?v=59';
 import { initSplicePlanner } from './splice-ui.js?v=61';
-import { inferMeasurementMode, measurementRecords, measurementSignature, refreshPendingMeasurements } from './measurement-input.js?v=61';
-import { SPEED_STORAGE, speedKey, speedLimit, speedSetup, retainWorkingSpeed } from './speed-override.js?v=62';
-import { applyMarkingSpeed } from './marking.js?v=62';
+import { inferMeasurementMode, measurementRecords, measurementSignature, refreshPendingMeasurements } from './measurement-input.js?v=67';
+import { SPEED_STORAGE, speedLimit, speedSetup, retainWorkingSpeed } from './speed-override.js?v=67';
+import { createLineEditor } from './line-editor.js?v=67';
+import { runKey } from './line-run.js?v=67';
+import { applyMarkingSpeed } from './marking.js?v=67';
 import { modeFor } from './pv3-modes.js?v=59';
-import { leadBasis } from './color-lead.js?v=62';
-import { setupLeads, changeButton, editColorRun, colorSources } from './color-change-ui.js?v=63';
-import { materialOf, materialOptions } from './materials.js?v=61';
+import { leadBasis } from './color-lead.js?v=67';
+import { setupLeads, changeButton, editColorRun, colorSources } from './color-change-ui.js?v=67';
+import { docentoAdvice, materialOf, materialOptions } from './materials.js?v=67';
 
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -58,7 +60,10 @@ const state = restore();
 let catalog = cachedCatalog();
 let view = 'setup', toastTimer, syncing = false, catalogRequest = null, authorized = false, authenticating = false;
 let formReady = false, formMode = null, formDraftContext = null, expectedRevision = 0, pendingSave = null, journal = [], nextJournal = null, busy = false;
-let deletedMeasurement = null;
+let deletedMeasurement = null, measurementDirty = false;
+function allowReplacement() {
+  return !measurementDirty || window.confirm('Замінити незбережені значення у формі?');
+}
 let setupFromPlan = false, setupPlanMarking = false, planDrum = null;
 const planLocked = () => planDrum && (drumStatus(planDrum) !== 'queued' || planDrum.idealColor || ['black','yellow-green'].includes(planDrum.color));
 const savedSpeeds = read(SPEED_STORAGE);
@@ -66,12 +71,18 @@ const localSpeeds = savedSpeeds && typeof savedSpeeds === 'object' && !Array.isA
 let speedEditContext = null;
 let currentLead = [];
 const selectedMaterial = () => materialOf(planDrum ? planDrum.material : state.material);
-const localSetup = (cableId, section, color, finalDiameter, mode, allowColorOverride = false, coreClass, material) => {
+const lineEditor = createLineEditor({ write, date, productLabel, toast, onChange(key, action) {
+  delete localSpeeds[key];
+  if (action !== 'apply') write(SPEED_STORAGE, localSpeeds);
+  renderSetup(); haptic();
+} });
+const localSetup = (cableId, section, color, finalDiameter, mode, allowColorOverride = false, coreClass, material, marking = false) => {
   const preferred = mode ?? (allowColorOverride ? 'dual' : undefined);
-  const original = setupFor(cableId, section, catalog, color, { finalDiameter, coreClass, material, mode: allowColorOverride ? preferred : preferred ? modeFor(optionFor(cableId), color, preferred) : undefined, allowColorOverride }), selected = localSpeeds[speedKey(original)];
-  return selected == null ? original : retainWorkingSpeed(original, selected);
+  const original = setupFor(cableId, section, catalog, color, { finalDiameter, coreClass, material, mode: allowColorOverride ? preferred : preferred ? modeFor(optionFor(cableId), color, preferred) : undefined, allowColorOverride });
+  const base = lineEditor.apply(original, marking), selected = localSpeeds[runKey(base,marking)];
+  return selected == null ? base : retainWorkingSpeed(base, selected);
 };
-const setup = () => applyMarkingSpeed(localSetup(state.cableId, state.section, planDrum?.color ?? 'blue', state.finalDiameter, planDrum?.mode ?? state.setupExtruderModes[state.cableId] ?? 'dual', true, planDrum?.coreClass, selectedMaterial()), setupFromPlan && setupPlanMarking);
+const setup = () => applyMarkingSpeed(localSetup(state.cableId, state.section, planDrum?.color ?? 'blue', state.finalDiameter, planDrum?.mode ?? state.setupExtruderModes[state.cableId] ?? 'dual', true, planDrum?.coreClass, selectedMaterial(), setupPlanMarking), setupFromPlan && setupPlanMarking);
 const recipe = color => {
   const result = setup(color);
   return { ...result.stored, ...result.effective, color: planDrum?.color ?? 'blue', mode: result.mode, maxSpeed: result.effective.workingSpeed, optionId: result.option.id, finalDiameter: result.finalDiameter, noDye: result.noDye };
@@ -121,7 +132,10 @@ function showView(next) {
   if (next === 'setup') renderSetup();
   if (next === 'plan') { planner.syncSelection(); renderPlan(); }
   if (next === 'table') renderTable();
-  if (next === 'admin') void enterAdmin(adminSetup);
+  if (next === 'admin') {
+    $('visits-panel').open = false;
+    void enterAdmin(adminSetup);
+  }
   window.scrollTo({ top: 0, behavior: 'instant' });
   const heading = $('view-' + next).querySelector('h1');
   heading.tabIndex = -1;
@@ -137,7 +151,7 @@ function renderSelectors() {
   $('thread-final-diameter').value = state.finalDiameter;
   $('color').innerHTML = colorOptions(state.color);
 }
-const shortSource = { practical: 'Замір', reference: 'Карта', manual: 'Вручну', forecast: 'Прогноз', rule: 'Завдання' };
+const shortSource = { entered: 'Введено вручну', practical: 'Замір', reference: 'Карта', manual: 'Вручну', forecast: 'Прогноз', rule: 'Завдання' };
 
 function renderSetup() {
   const info = setup(), r = recipe(), thread = isThread(state.cableId);
@@ -145,7 +159,7 @@ function renderSetup() {
   renderColorChange(info);
   const label = $('cable').selectedOptions[0]?.textContent ?? '';
   $('cable').title = label;
-  $('cable').closest('label').classList.toggle('wide', label.length > 10);
+  $('cable').closest('label').classList.toggle('wide', label.length > 8);
   const value = key => {
     const v = info.effective[key];
     const predicted = info.sources[key] === 'forecast' || key !== 'workingSpeed' && info.sources[key] === 'manual';
@@ -157,28 +171,33 @@ function renderSetup() {
     : shortSource[info.sources[key]] ?? 'Уточнити';
   const warnings = new Set(info.warnings ?? []);
   if (info.speedWarning) warnings.add(info.speedWarning);
+  const advice = docentoAdvice(info.material, info.effective.extruder1);
+  if (advice) warnings.add(advice);
   if (thread && info.effective.extruder1 == null) warnings.add('Вкажи діаметр із завдання.');
   if (setupFromPlan && setupPlanMarking) warnings.add('Маркування · увімкни принтер. Швидкість до 150 м/хв.');
-  if (info.sources.workingSpeed === 'forecast' && !info.materialLimit) warnings.add('Прогноз швидкості — перевір на лінії.');
+  if (info.sources.workingSpeed === 'forecast') warnings.add('Прогноз швидкості — перевір на лінії.');
   for (const key of single ? ['extruder1'] : ['extruder1', 'extruder2']) {
     const basis = number(info.forecast.rpmSpeedBasis?.[key]);
+    if (info.lineRun && ['entered','practical'].includes(info.sources[key])) continue;
     if (!info.manualSpeed && info.forecast[key] != null && (!basis || basis !== number(info.effective.workingSpeed))) {
       warnings.add(`№${key.at(-1)} · ${basis ? 'прогноз для іншої швидкості, ' + fmt(basis) + ' м/хв.' : 'швидкість заміру невідома.'}`);
     } else if (info.sources[key] === 'forecast' && info.forecast.fieldConfidence?.[key] === 'low') {
       warnings.add(`№${key.at(-1)} · мало даних для прогнозу. Перевір на лінії.`);
     }
   }
+  const flag = key => info.effective[key] == null ? 'Немає даних' : '';
   const rpm = n => {
     const key = 'extruder' + n, off = n === 2 && single;
-    return `<button type="button" class="instrument" data-dialog="source-details" aria-haspopup="dialog">
+    const action = info.sources[key] === 'entered' ? 'Вручну' : info.lineRun?.['rpm'+n] && info.sources[key] === 'practical' ? 'Мій замір' : 'Змінити';
+    return `<button type="button" class="instrument" data-screw="${n}" ${off ? 'disabled' : 'aria-haspopup="dialog"'}>
       <span>Шнек №${n} <small>об/хв</small></span>
       ${off ? '<strong class="readout off">—</strong>' : value(key)}
-      <small>${off ? 'Вимкнено' : source(key)}</small>
+      ${off ? '' : '<small><u>' + action + '</u></small>'}
     </button>`;
   };
   const dimension = (key, title) => {
-    const pdf = info.card.profile && ['dorn','matrix'].includes(key);
-    return `<div><span>${title} <small>мм${pdf ? ' · PDF' : ''}</small></span>${value(key)}</div>`;
+    const icon = key === 'dorn' ? 'DORN' : key === 'matrix' ? 'MATRIX' : '';
+    return `<div>${icon ? '<img src="./' + icon + '.svg" alt="" width="32" height="46">' : ''}<span>${title} <small>мм</small></span>${value(key)}</div>`;
   };
   const mode = thread ? 'Для джгута' : planLocked() ? 'За завданням' : '';
   const context = planDrum && !thread ? `<span class="wire-label"><i class="color-dot" data-color="${esc(planDrum.color)}" style="--swatch:${COLORS.find(c => c.id === planDrum.color)?.hex}" aria-hidden="true"></i>${esc(colorName(planDrum.color))}</span>` : '';
@@ -194,7 +213,7 @@ function renderSetup() {
       ${rpm(1)}${thread ? '' : rpm(2)}
       <button type="button" class="instrument" id="edit-working-speed" aria-label="Змінити робочу швидкість, ${fmt(info.stages.working)} м/хв" aria-haspopup="dialog">
         <span>Робоча <small>м/хв</small></span>${value('workingSpeed')}
-        <small>${source('workingSpeed')}<u>Змінити</u></small>
+        <small>${flag('workingSpeed')}<u>Змінити</u></small>
       </button>
     </div>
     <div class="speed-stages"><span>Запуск <b>${fmt(info.stages.first)}</b> м/хв</span><span>Проміжна <b>${fmt(info.stages.second)}</b> м/хв</span></div>
@@ -211,9 +230,10 @@ function renderSetup() {
       ['Карта', info.reference[key], info.reference.workingSpeed],
     ].map(([label, value, speed]) => `${label}${speed ? ' · ' + fmt(speed) + ' м/хв' : ''} <b>${display(value)}</b>`)
       : metricValues(info, key).filter(item => item.value != null).map(item => `${esc(item.label)} <b>${display(item.value)}</b>`);
-    return `<div><dt>${esc(title)}</dt><dd>${values.join('<br>') || '—'}</dd></div>`;
+    const origin = info.effective[key] != null && info.card.profile && ['dorn','matrix'].includes(key) ? 'Карта PDF' : source(key);
+    return `<div><dt>${esc(title)}<br><small>Активне · ${origin}</small></dt><dd>${values.join('<br>') || '—'}</dd></div>`;
   }).join('');
-  const colorLead = thread ? '' : colorSources(info);
+  const colorLead = thread ? '' : colorSources(info, currentLead);
   $('source-content').innerHTML = `<p>≈ — розраховане значення. ${thread ? 'Один екструдер, без барвника.' : ''}</p><dl class="setup-comparisons">${comparisons}</dl>${colorLead}${sourceContent(r, info)}`;
   $('open-plan').hidden = Boolean(planDrum);
   $('plan-control').hidden = !planDrum;
@@ -263,14 +283,19 @@ function checkSpeed(value) {
 function previewWorkingSpeed() {
   if (!speedEditContext) return;
   const { info, error } = checkSpeed($('working-speed-input').value);
-  $('working-speed-message').textContent = error ?? '';
-  $('working-speed-message').hidden = !error;
+  const message = error || docentoAdvice(info.material, info.effective.extruder1);
+  $('working-speed-message').textContent = message;
+  $('working-speed-message').classList.toggle('error', Boolean(error));
+  $('working-speed-message').hidden = !message;
   $('working-speed-preview').textContent = error ? '—' : `№1: ${fmt(info.effective.extruder1)}${info.mode === 'dual' ? ` · №2: ${fmt(info.effective.extruder2)}` : ' · №2 вимкнено'} об/хв`;
   $('apply-working-speed').disabled = Boolean(error);
 }
+function baseSetup() {
+  return setupFor(state.cableId, state.section, catalog, planDrum?.color ?? 'blue', { material: selectedMaterial(), coreClass: planDrum?.coreClass, finalDiameter: state.finalDiameter, mode: planDrum?.mode ?? state.setupExtruderModes[state.cableId] ?? 'dual', allowColorOverride: true });
+}
 function openWorkingSpeed() {
-  const info = setupFor(state.cableId, state.section, catalog, planDrum?.color ?? 'blue', { material: selectedMaterial(), coreClass: planDrum?.coreClass, finalDiameter: state.finalDiameter, mode: planDrum?.mode ?? state.setupExtruderModes[state.cableId] ?? 'dual', allowColorOverride: true });
-  speedEditContext = { info, key: speedKey(info) };
+  const info = lineEditor.apply(baseSetup(), setupPlanMarking);
+  speedEditContext = { info, key: runKey(info,setupPlanMarking) };
   $('working-speed-input').value = String(setup().effective.workingSpeed ?? '');
   const limit = speedLimit(info);
   $('working-speed-limit').textContent = `Початкова: ${fmt(info.effective.workingSpeed)} м/хв.${limit === null ? '' : ` Найбільша в записах: ${fmt(limit)}.`}`;
@@ -305,7 +330,7 @@ function sourceContent(r, selectedInfo) {
     info.row.construction ? `Конструкція жили за довідкою: ${info.row.construction}.` : '',
     info.row.note,
   ].filter(Boolean);
-  const practicalDetails = [r.origin === 'measurement' ? 'адмінські заміри' : '', date(r.updatedAt), ...info.practicalSources.filter(Boolean).map(source => `<a class="source-link" href="./${esc(source)}">Фото запису</a>`)].filter(Boolean);
+  const practicalDetails = [r.origin === 'measurement' ? 'адмінські заміри' : '', date(r.updatedAt), ...info.practicalSources.filter(Boolean).map(source => !/\.(jpg|png|webp)$/i.test(source) ? esc(source) : `<a class="source-link" href="./${esc(source)}">Фото запису</a>`)].filter(Boolean);
   const notes = r.origin === 'measurement' && !authorized ? [] : [...(r.notes || []), ...(r.uncertain || [])];
   const threadDetails = thread ? `<p>Дорн — 0,95 мм. Матриця — фінальний діаметр із завдання +0,2 мм. Робоча швидкість для нового діаметра — близько 600 м/хв.</p><details><summary>Заміри та розрахунок обертів</summary>${(info.forecast.anchors ?? []).map(anchor => `<p>Ø${fmt(anchor.finalDiameter, 3)} мм · ${fmt(anchor.extruder1)} об/хв при ${fmt(anchor.workingSpeed)} м/хв</p>`).join('')}<p>Для іншого діаметра оцінюємо подачу за площею та практичними замірами. При зміні швидкості оберти перераховуються пропорційно. Це наближення; нові заміри уточнюють його.</p></details>` : '';
   return `${info.card.source ? `<p>Довідкові · <a class="source-link" href="./${esc(info.card.source)}">Фото</a></p>` : '<p>Замість жили — нитка. SIKORA не використовується; фінальний діаметр береться із завдання.</p>'}${Object.values(info.practical).some(value=>value!=null) ? `<p>Практичні${practicalDetails.length ? ' · ' + practicalDetails.join(' · ') : ''}</p>` : '<p>Практичні значення ще не визначено.</p>'}
@@ -344,6 +369,7 @@ function forecastContent(forecast) {
     'first-line-trial': 'За швидкістю й обертами №1 від заміру 700 м до зупинки',
     'material-bypass': 'Байпас №1 для вибраного пластику',
     'second-local-trial': 'Байпас №2 з поправкою за лінійним заміром',
+    'second-pvs-docento': 'Байпас №2 і замір ПВС 1,5 на Docento при 300 м/хв і 100 об/хв',
     'operator-anchor': 'Приблизний орієнтир для другого екструдера',
     'operator-interpolation': 'Між приблизними орієнтирами для другого екструдера',
     'default-lead': 'Стандартна поправка',
@@ -481,14 +507,14 @@ function prepareAdminMeasurement(info) {
   newMeasurement(info); return 'new';
 }
 function newMeasurement(info = setup()) {
-  const previous = materialOf(info.stored.material) === info.material ? info.stored : { baseId: info.base.id };
-  fillMeasurement({ ...previous, material: info.material, colorLead1: null, colorLead2: null, mode: info.mode,
+  fillMeasurement({ baseId: info.base.id, material: info.material, colorLead1: null, colorLead2: null, mode: info.mode,
     optionId: info.option.id, color: info.color || state.color, note: '', ...(isThread(info.option.id) ? { finalDiameter: info.finalDiameter } : {}) });
 }
 function fillMeasurement(row, revision) {
   const base = RECIPES.find(r => r.id === row.baseId || r.id === row.id);
   if (!base) return;
   $('measurement-form').hidden = false; $('journal').hidden = true;
+  $('new-measurement').textContent = '＋ Новий замір';
   $('new-measurement').setAttribute('aria-pressed', 'true'); $('show-journal').setAttribute('aria-pressed', 'false');
   const option = row.optionId ? optionFor(row.optionId) : optionFor(base.cableId);
   $('measure-cable').innerHTML = cableOptions(); $('measure-cable').value = option.id;
@@ -496,7 +522,8 @@ function fillMeasurement(row, revision) {
   $('measure-section').closest('label').hidden = isThread(option.id);
   $('measure-thread-diameter-picker').hidden = !isThread(option.id);
   $('measure-final-diameter').value = isThread(option.id) ? String(row.finalDiameter ?? '') : '';
-  $('measurement-rpm-help').textContent = isThread(option.id) ? '№2 вимкнений · без барвника' : '0 — вимкнено · / — два екструдери';
+  $('measurement-rpm-help').textContent = isThread(option.id) ? '№2 вимкнений · без барвника' : '0 у полі №2 — вимкнено.';
+  $('rpm-pair').closest('label').hidden = isThread(option.id);
   // A suggested value must not silently become part of a new admin measurement.
   if (row.fieldSources) {
     row = { ...row };
@@ -515,14 +542,17 @@ function fillMeasurement(row, revision) {
     const heading = key === 'colorLead1' && !isThread(option.id) ? '<div class="measurement-color-heading"><h3>Зміна барвника</h3></div>' : '';
     const rpm = key.startsWith('extruder');
     const basis = lead && row[key] != null && row[key] !== '' ? leadBasis(Number(key.at(-1)), row['leadBasis' + key.at(-1)]) : 'stop';
-    const title = rpm ? `№${key.at(-1)}` : lead ? `№${key.at(-1)} — за, м` : label;
-    return `${heading}<label${key === 'maxSpeed' ? ' class="measurement-speed"' : isThread(option.id) && key === 'extruder1' ? ' class="measurement-rpm-single"' : ''}${isThread(option.id) && (key.startsWith('sikora') || lead || key === 'extruder2') ? ' hidden' : ''}>${rpm ? `<span data-rpm-label="${key}">${esc(title)}</span>` : esc(title)}<input name="${key}" inputmode="${rpm ? 'text' : lead ? 'numeric' : 'decimal'}"${rpm ? ' aria-describedby="measurement-rpm-help"' : ''}${isThread(option.id) && ['extruder2','dorn','matrix'].includes(key) ? ' readonly' : ''} autocomplete="off" value="${row[key] == null ? key === 'extruder2' && row.mode === 'single' ? '0' : '' : esc(row[key])}" maxlength="${rpm ? 25 : 12}">${lead ? `<select name="leadBasis${key.at(-1)}" aria-label="Відлік №${key.at(-1)}"><option value="stop">До зупинки</option><option value="end" ${basis === 'end' ? 'selected' : ''}>До кінця кабелю</option></select>` : ''}</label>`;
+    const title = rpm ? `№${key.at(-1)}, об/хв` : lead ? `№${key.at(-1)} · за, м`
+      : key === 'sikoraWire' ? 'SIKORA · жила, мм' : key === 'sikoraOuter' ? 'SIKORA · ізоляція, мм' : label;
+    return `${heading}<label${key === 'maxSpeed' ? ' class="measurement-speed"' : isThread(option.id) && key === 'extruder1' ? ' class="measurement-rpm-single"' : ''}${isThread(option.id) && (key.startsWith('sikora') || lead || key === 'extruder2') ? ' hidden' : ''}>${rpm ? `<span data-rpm-label="${key}">${esc(title)}</span>` : esc(title)}<input name="${key}" inputmode="${lead ? 'numeric' : 'decimal'}" aria-describedby="hint-${key}${rpm ? ' measurement-rpm-help' : ''}"${isThread(option.id) && ['extruder2','dorn','matrix'].includes(key) ? ' readonly' : ''} autocomplete="off" value="${row[key] == null ? key === 'extruder2' && row.mode === 'single' ? '0' : '' : esc(row[key])}" maxlength="${rpm ? 25 : 12}"><small class="field-hint" id="hint-${key}" hidden></small>${lead ? `<select name="leadBasis${key.at(-1)}" aria-label="Відлік №${key.at(-1)}"><option value="stop">До зупинки</option><option value="end" ${basis === 'end' ? 'selected' : ''}>До кінця кабелю</option></select>` : ''}</label>`;
   }).join('');
+  $('rpm-pair').checked = false;
   updateMeasurementControls();
   $('printer-limited').checked = row.printerLimited === true;
   $('measure-note').value = row.note || '';
   if ($('measurement-note')) $('measurement-note').open = Boolean(row.note);
   expectedRevision = row.mode === formMode && revision != null ? revision : exactRevision(base.id, 'all', option.id, formMode, row.finalDiameter);
+  measurementDirty = revision != null;
   pendingSave = null; formReady = true; $('save-message').textContent = '';
   $('refresh-measurement').hidden = true;
 }
@@ -542,7 +572,9 @@ function saveDraft() {
   const context = draftKey(draft);
   if (formDraftContext && formDraftContext !== context) delete drafts[formDraftContext];
   formDraftContext = context;
-  drafts[context] = draft; write(DRAFTS, drafts); write(DRAFT, draft);
+  drafts[context] = draft;
+  const stored = write(DRAFTS, drafts);
+  if (!write(DRAFT, draft) || !stored) $('save-message').textContent = 'Не вдалося зберегти чернетку на пристрої. Не закривай форму.';
 }
 function updateMeasurementControls() {
   const form = $('measurement-form');
@@ -569,7 +601,11 @@ function updateMeasurementHints() {
     const field = key === 'maxSpeed' ? 'workingSpeed' : key;
     const off = info.mode === 'single' && ['extruder2', 'colorLead2'].includes(key);
     const value = off ? key === 'extruder2' ? 0 : null : key.startsWith('colorLead') ? null : info.practical[field] ?? info.forecast[field] ?? info.effective[field];
-    input.placeholder = value == null || value === '' ? '' : value === 0 ? '0' : `≈ ${typeof value === 'number' ? fmt(value, 3) : value}`;
+    const hint = input.nextElementSibling;
+    hint.hidden = off || input.readOnly || value == null || value === '';
+    const source = info.practical[field] != null ? 'З журналу' : info.forecast[field] != null ? 'Прогноз ≈' : 'Карта';
+    hint.textContent = hint.hidden ? '' : source + ' ' + (typeof value === 'number' ? fmt(value, 3) : value);
+    input.placeholder = input.readOnly ? '' : 'Факт';
   }
 }
 function loadSelectedMeasurement(mode, restoreDraft = false) {
@@ -587,8 +623,7 @@ function loadSelectedMeasurement(mode, restoreDraft = false) {
       saveDraft(); return 'draft';
     }
   }
-  const previous = materialOf(info.stored.material) === material ? info.stored : { baseId: info.base.id };
-  const values = { ...previous, material, colorLead1: null, colorLead2: null, mode: selectedMode, optionId, color: 'all', note: '', ...(isThread(optionId) ? { finalDiameter } : {}) };
+  const values = { baseId: info.base.id, material, colorLead1: null, colorLead2: null, mode: selectedMode, optionId, color: 'all', note: '', ...(isThread(optionId) ? { finalDiameter } : {}) };
   if (selectedMode === 'unknown') for (const key of ['extruder1', 'extruder2', 'maxSpeed', 'colorLead1', 'colorLead2']) values[key] = null;
   fillMeasurement(values); saveDraft(); return 'new';
 }
@@ -636,7 +671,7 @@ async function saveMeasurement(event) {
     $('save-message').textContent = refreshed ? `${inputs.length > 1 ? 'Обидва режими збережено.' : 'Збережено.'} Практичні значення й прогнози оновлено для всіх користувачів.` : 'Замір збережено. Онови таблицю після відновлення зв’язку, щоб отримати перераховані прогнози.';
     $('refresh-measurement').hidden = true;
     const drafts = read(DRAFTS) || {}; delete drafts[draftKey(raw)]; write(DRAFTS, drafts);
-    write(DRAFT, null); pendingSave = null; haptic('success');
+    write(DRAFT, null); measurementDirty = false; pendingSave = null; haptic('success');
   } catch (error) {
     if (error.status === 409 && activeEntry) { activeEntry.conflict = true; saveDraft(); }
     const recorded = pendingSave.entries.some(entry => entry.recorded), completed = pendingSave.entries.filter(entry => entry.published).length;
@@ -655,19 +690,21 @@ async function saveMeasurement(event) {
 }
 async function showJournal(more = false) {
   $('measurement-form').hidden = true; $('journal').hidden = false;
+  $('new-measurement').textContent = measurementDirty ? 'До чернетки' : '＋ Новий замір';
   $('new-measurement').setAttribute('aria-pressed', 'false'); $('show-journal').setAttribute('aria-pressed', 'true');
   if (!more) { void reports.refresh(); journal = []; $('journal-list').textContent = 'Завантажую…'; }
   $('more-journal').disabled = true;
   try {
     const result = await api('/admin/measurements' + (more && nextJournal ? '?before=' + encodeURIComponent(nextJournal) : ''), { admin: true });
     journal.push(...result.measurements); nextJournal = result.next;
-    $('journal-list').innerHTML = journal.length ? journal.map(row => `<article class="card journal-entry"><h2>${esc(productLabel(row.optionId || row.cableId, row.section, row.finalDiameter))}${row.color === 'all' ? '' : ' · ' + esc(colorLabel(row.color))}</h2><p class="quiet">${esc(date(row.createdAt))} · ${row.mode === 'dual' ? '№1 + №2' : row.mode === 'single' ? '№1' : 'Режим не вказано'}</p>${row.note ? `<p>${esc(row.note)}</p>` : ''}<details><summary>Значення</summary>${numbersList(row)}</details><div class="journal-actions"><button class="back" type="button" data-reuse="${esc(row.id)}">Взяти за основу →</button><button class="back delete-measurement" type="button" data-delete-measurement="${esc(row.id)}">Видалити</button></div></article>`).join('') : '<p class="card">Поки немає перевірених замірів.</p>';
+    $('journal-list').innerHTML = journal.length ? journal.map(row => `<article class="card journal-entry"><h2>${esc(productLabel(row.optionId || row.cableId, row.section, row.finalDiameter))}${row.color === 'all' ? '' : ' · ' + esc(colorLabel(row.color))}</h2><p class="quiet">${esc(date(row.createdAt))} · ${row.mode === 'dual' ? '№1 + №2' : row.mode === 'single' ? '№1' : 'Режим не вказано'}</p>${row.note ? `<p>${esc(row.note)}</p>` : ''}<details><summary>Значення</summary>${numbersList(row)}</details><div class="journal-actions"><button class="back" type="button" data-reuse="${esc(row.id)}">Взяти за основу →</button><details><summary>Інші дії</summary><button class="danger delete-measurement" type="button" data-delete-measurement="${esc(row.id)}">Видалити замір</button></details></div></article>`).join('') : '<p class="card">Поки немає перевірених замірів.</p>';
     $('more-journal').hidden = !nextJournal;
   } catch (error) { if (!more) $('journal-list').textContent = error.message; else toast(error.message); }
   finally { $('more-journal').disabled = false; }
 }
 async function deleteMeasurement(id) {
-  if (busy) return;
+  const row = journal.find(entry => entry.id === id);
+  if (busy || !row || !window.confirm('Видалити замір ' + productLabel(row.optionId || row.cableId, row.section, row.finalDiameter) + ' від ' + date(row.createdAt) + '? Налаштування буде перераховано.')) return;
   busy = true; $('journal-message').textContent = 'Видаляю…';
   try {
     await api('/admin/measurements/' + encodeURIComponent(id), { method: 'DELETE', admin: true });
@@ -712,7 +749,7 @@ document.addEventListener('click', event => {
 
 document.addEventListener('click', event => {
   const target = event.target.closest('button, a'); if (!target) return;
-  if (busy && (target.dataset.edit || target.dataset.reuse || target.dataset.old)) return;
+  if ((target.dataset.edit || target.dataset.reuse || target.dataset.old) && (busy || !allowReplacement())) return;
   if (target.dataset.dialog) {
     const dialog = $(target.dataset.dialog);
     dialog.showModal();
@@ -723,6 +760,7 @@ document.addEventListener('click', event => {
   if (target.classList.contains('source-link')) { event.preventDefault(); openSource(target.href); }
   if (target.dataset.record) openRecord(target.dataset.record);
   if (target.id === 'edit-working-speed') openWorkingSpeed();
+  if (target.dataset.screw) lineEditor.open(target.dataset.screw, baseSetup(), setup(), setupPlanMarking, planDrum, $('color-length').value, state.rules.bath);
   if (target.id === 'tech-open') openTechnology(setup(), catalog, id => {
     $('cable').value = id;
     $('cable').dispatchEvent(new window.Event('change'));
@@ -731,7 +769,7 @@ document.addEventListener('click', event => {
     const current = setup();
     const mode = current.mode === 'single' ? 'dual' : 'single';
     const next = setupFor(state.cableId, state.section, catalog, planDrum?.color ?? 'blue', { material: selectedMaterial(), coreClass: planDrum?.coreClass, finalDiameter: state.finalDiameter, mode, allowColorOverride: true });
-    if (number(current.effective.workingSpeed) > 0) { localSpeeds[speedKey(next)] = current.effective.workingSpeed; write(SPEED_STORAGE, localSpeeds); }
+    if (number(current.effective.workingSpeed) > 0) { localSpeeds[runKey(next,setupPlanMarking)] = current.effective.workingSpeed; write(SPEED_STORAGE, localSpeeds); }
     if (planDrum) {
       planDrum.mode = mode;
       const drum = state.drums.find(row => row.id === planDrum.id);
@@ -744,7 +782,7 @@ document.addEventListener('click', event => {
   }
   if (target.dataset.edit) { const base = RECIPES.find(r => r.id === target.dataset.edit); const info = setupFor(target.dataset.option, base.section, catalog, target.dataset.color || 'blue', { mode: target.dataset.mode, finalDiameter: target.dataset.diameter }); $('record-dialog').close(); showView('admin'); fillMeasurement({ ...info.stored, mode: info.mode, color: 'all', optionId: target.dataset.option, note: '', ...(isThread(target.dataset.option) ? { finalDiameter: info.finalDiameter } : {}) }); }
   if (target.dataset.history) void showHistory(target.dataset.history);
-  if (target.dataset.reuse) { fillMeasurement(journal.find(row => row.id === target.dataset.reuse)); saveDraft(); }
+  if (target.dataset.reuse) { fillMeasurement(journal.find(row => row.id === target.dataset.reuse)); measurementDirty = true; saveDraft(); }
   if (target.dataset.deleteMeasurement) void deleteMeasurement(target.dataset.deleteMeasurement);
   if (target.dataset.old) {
     const [id, mode, color] = target.dataset.old.split(':'); const row = RECIPES.find(r => r.id === id);
@@ -781,22 +819,45 @@ $('archive-history').addEventListener('click', async event => {
   finally { button.disabled = false; }
 });
 $('retry-admin').addEventListener('click', () => void enterAdmin());
+const visitsPerPage = 10;
+let visits = [], visitOffset = 0;
+function renderVisits() {
+  const rows = visits.slice(visitOffset, visitOffset + visitsPerPage);
+  $('visits-list').innerHTML = rows.length ? rows.map(row =>
+    `<p><b>${esc(row.first_name || 'Без імені')}</b> ${row.username ? '@' + esc(row.username) : ''} · ID ${esc(row.telegram_id)}<br><small>${esc(date(row.visited_at))}</small></p>`
+  ).join('') : '<p>Відвідувань поки немає.</p>';
+  $('visits-range').closest('nav').hidden = visits.length <= visitsPerPage;
+  $('visits-range').textContent = `${visitOffset + 1}–${visitOffset + rows.length} із ${visits.length}`;
+  $('visits-prev').disabled = visitOffset === 0;
+  $('visits-next').disabled = visitOffset + rows.length >= visits.length;
+}
+$('visits-prev').onclick = () => { visitOffset -= visitsPerPage; renderVisits(); };
+$('visits-next').onclick = () => { visitOffset += visitsPerPage; renderVisits(); };
 $('visits-panel').addEventListener('toggle', async event => {
   if (!event.currentTarget.open || !authorized) return;
+  $('visits-range').closest('nav').hidden = true;
   $('visits-list').textContent = 'Завантажую…';
   try {
     const result = await api('/admin/visits', { admin: true });
-    $('visits-list').innerHTML = result.visits.length ? result.visits.map(row => `<p><b>${esc(row.first_name || 'Без імені')}</b> ${row.username ? '@' + esc(row.username) : ''} · ID ${esc(row.telegram_id)}<br><small>${esc(date(row.visited_at))}</small></p>`).join('') : '<p>Відвідувань поки немає.</p>';
+    visits = result.visits; visitOffset = 0; renderVisits();
   } catch (error) { $('visits-list').textContent = error.message; }
 });
 $('new-measurement').addEventListener('click', () => {
   if (busy) return;
+  if (!$('journal').hidden && measurementDirty) {
+    $('journal').hidden = true; $('measurement-form').hidden = false;
+    $('new-measurement').textContent = '＋ Новий замір';
+    $('new-measurement').setAttribute('aria-pressed', 'true');
+    $('show-journal').setAttribute('aria-pressed', 'false');
+    return;
+  }
+  if (!allowReplacement()) return;
   if (formReady) {
     loadSelectedMeasurement(formValues().mode);
   } else newMeasurement();
   saveDraft();
 });
-$('show-journal').addEventListener('click', () => { saveDraft(); void showJournal(); }); $('more-journal').addEventListener('click', () => void showJournal(true));
+$('show-journal').addEventListener('click', () => { if (!busy) void showJournal(); }); $('more-journal').addEventListener('click', () => void showJournal(true));
 $('undo-delete-measurement').addEventListener('click', () => void undoDeleteMeasurement());
 $('refresh-measurement').addEventListener('click', async () => {
   if (busy) return;
@@ -809,16 +870,26 @@ $('refresh-measurement').addEventListener('click', async () => {
   $('save-message').textContent = renewed ? 'Таблицю оновлено. Перевір свої значення й натисни «Зберегти замір»: незавершений режим буде записано як новий замір. Уже збережений режим не дублюється.' : 'Таблицю оновлено. Введені значення залишилися у формі — перевір їх і натисни «Зберегти замір».';
 });
 $('import-old').addEventListener('click', importOld);
-$('measure-cable').addEventListener('change', () => { $('measure-section').innerHTML = sectionOptions($('measure-cable').value); loadSelectedMeasurement(); });
-$('measure-section').addEventListener('change', loadSelectedMeasurement);
+$('measure-cable').addEventListener('change', () => {
+  $('measure-section').innerHTML = sectionOptions($('measure-cable').value);
+  loadSelectedMeasurement(undefined, true);
+});
+$('measure-section').addEventListener('change', () => loadSelectedMeasurement(undefined, true));
 $('measure-final-diameter').addEventListener('focus', saveDraft);
+$('rpm-pair').addEventListener('change', event => {
+  for (const key of ['extruder1','extruder2']) {
+    $('measurement-form').elements.namedItem(key).inputMode = event.target.checked ? 'text' : 'decimal';
+  }
+});
 $('measure-final-diameter').addEventListener('change', () => { loadSelectedMeasurement(undefined, true); });
 $('measurement-form').addEventListener('input', event => {
+  if (event.target.id === 'rpm-pair') return;
   if (event.target.tagName === 'SELECT') {
-    if (event.target.id === 'measure-material' || event.target.name.startsWith('leadBasis')) { saveDraft(); updateMeasurementHints(); }
+    if (event.target.id === 'measure-material' || event.target.name.startsWith('leadBasis')) { measurementDirty = true; saveDraft(); updateMeasurementHints(); }
     return;
   }
   if (event.target.id === 'measure-final-diameter') return;
+  measurementDirty = true;
   if (['extruder1', 'extruder2'].includes(event.target.name)) updateMeasurementControls();
   saveDraft();
 });

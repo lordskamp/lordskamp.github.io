@@ -1,5 +1,5 @@
 import { number, splitterFor } from './core.js?v=61';
-import { drumStatus } from './planner.js?v=61';
+import { drumStatus } from './planner.js?v=67';
 
 export const SHIFT_MINUTES = 12 * 60;
 // Starting assumptions, not measured averages. All allowances are editable.
@@ -59,7 +59,7 @@ export function conductorRequirements(drums, stock = {}) {
 }
 
 export function productionSpeed(info) {
-  if (info?.material || info?.markingLimited) {
+  if (info?.lineRun || info?.material || info?.markingLimited) {
     const speed = number(info.effective?.workingSpeed);
     return speed > 0 ? { value: speed, source: info.sources?.workingSpeed ?? 'forecast' } : { value: null, source: null };
   }

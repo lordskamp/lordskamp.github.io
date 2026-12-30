@@ -1,4 +1,4 @@
-import { compatibleMaterial, materialOf } from './materials.js?v=61';
+import { compatibleMaterial, materialOf } from './materials.js?v=67';
 import { CATALOG_OPTIONS } from './catalog-options.js?v=59';
 import { RECIPES } from './data.js?v=59';
 import { ALL_CARDS } from './reference-data.js?v=59';
@@ -86,7 +86,7 @@ export function practicalFor(optionId, section, catalog, mode, color = 'blue', o
     // operating pairs for speed changes and look up each screw independently.
     merged.leadRecords = candidates.filter(r => r.mode === merged.mode && materialOf(r.material) === material &&
       (r.colorLead1 != null || r.colorLead2 != null)).map(r => ({
-      speed: r.maxSpeed, extruder1: r.extruder1, extruder2: r.extruder2,
+      speed: r.maxSpeed, sikoraOuter: r.sikoraOuter, extruder1: r.extruder1, extruder2: r.extruder2,
       colorLead1: r.colorLead1, colorLead2: r.colorLead2, leadBasis1: r.leadBasis1, leadBasis2: r.leadBasis2,
     }));
     const measuredSpeed = candidates.find(r => r.mode === merged.mode && positive(r.maxSpeed));
@@ -109,7 +109,7 @@ export function practicalFor(optionId, section, catalog, mode, color = 'blue', o
         const matched = key.startsWith('extruder') && source[key] === original[key] && original.mode === merged.mode;
         merged.fieldSources[key] = { origin: 'measurement', measurementId: source.measurementId ?? source.id,
           ...(key.startsWith('colorLead') ? { material: materialOf(source.material), basis: source['leadBasis' + key.at(-1)],
-            rpm: positive(source['extruder' + key.at(-1)]), mode: source.mode } : {}),
+            sikoraOuter: source.sikoraOuter, rpm: positive(source['extruder' + key.at(-1)]), mode: source.mode } : {}),
           source: source.source, updatedAt: source.updatedAt, speed: positive(source.maxSpeed) ?? (matched ? positive(original.maxSpeed) : null) };
       } else if (merged[key] != null) {
         merged.fieldSources[key] = { origin: 'handwritten', source: original.source, speed: positive(original.maxSpeed),

@@ -1,5 +1,5 @@
 import { COLORS } from './core.js?v=61';
-import { optionFor } from './catalog-base.js?v=61';
+import { optionFor } from './catalog-base.js?v=67';
 import { modeFor } from './pv3-modes.js?v=59';
 
 export const EMPTY_DYE = 'empty';

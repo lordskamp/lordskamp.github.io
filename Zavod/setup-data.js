@@ -1,15 +1,15 @@
 import { cardWarnings } from './technology.js?v=59';
-import { CATALOG_OPTIONS, selectionFor, referenceCard, baseFor, practicalFor } from './catalog-base.js?v=61';
+import { CATALOG_OPTIONS, selectionFor, referenceCard, baseFor, practicalFor } from './catalog-base.js?v=67';
 import { RECIPES } from './data.js?v=59';
 import { SOURCE_ANNOTATIONS } from './reference-data.js?v=59';
-import { forecastFor } from './forecast.js?v=62';
-import { applyMaterialLimit } from './speed-override.js?v=62';
-import { materialOf, compatibleMaterial } from './materials.js?v=61';
+import { forecastFor } from './forecast.js?v=67';
+import { secondLineRun, withColorLeads } from './color-lead.js?v=67';
+import { materialOf, compatibleMaterial } from './materials.js?v=67';
 import { number, firstSpeed, secondSpeed } from './core.js?v=61';
 import { hasPv3Modes, modeFor, supportsSingleColorMode } from './pv3-modes.js?v=59';
-import { threadSetup, threadDiameters } from './thread-settings.js?v=61';
+import { threadSetup, threadDiameters } from './thread-settings.js?v=67';
 
-export const VALUE_LABELS = { practical: 'Практичні', reference: 'Довідкові', forecast: 'Прогнозовані', manual: 'Орієнтовно · за твоєю швидкістю', rule: 'За налаштуванням' };
+export const VALUE_LABELS = { entered: 'Введено вручну', practical: 'Практичні', reference: 'Довідкові', forecast: 'Прогнозовані', manual: 'Орієнтовно · за твоєю швидкістю', rule: 'За налаштуванням' };
 const metric = row => ({
   extruder1: number(row?.extruder1), extruder2: number(row?.extruder2), workingSpeed: number(row?.maxSpeed),
   dorn: number(row?.dorn), matrix: number(row?.matrix), sikoraWire: number(row?.sikoraWire), sikoraOuter: number(row?.sikoraOuter),
@@ -43,8 +43,8 @@ export function setupFor(optionId, section, catalog, color = 'blue', options = {
   const option = selectionFor(optionId, section), card = referenceCard(option), row = card.rows.find(row => row.section === Number(section));
   const base = baseFor(option.id, section);
   const material = materialOf(options.material);
-  if (option.coreKind === 'thread') return applyMaterialLimit(threadSetup({ option, card, row, base, catalog, color, material, finalDiameter: options.finalDiameter,
-    stored: practicalFor(option.id, section, catalog, 'single', color, { material, finalDiameter: options.finalDiameter }) }), material);
+  if (option.coreKind === 'thread') return withColorLeads(threadSetup({ option, card, row, base, catalog, color, material, finalDiameter: options.finalDiameter,
+    stored: practicalFor(option.id, section, catalog, 'single', color, { material, finalDiameter: options.finalDiameter }) }));
   const ownRecords = [...(catalog?.recipes ?? []), ...(catalog?.calibrations ?? [])].filter(record => compatibleMaterial(record, material) && !record.deletedAt && !record.withdrawnAt && !record.retired && (!record.optionId || record.optionId === option.id)
     && (record.optionId === option.id || record.cableId === option.id || option.practicalCableId && record.cableId === option.practicalCableId));
   const measured = ownRecords.filter(record => record.origin === 'measurement' && ['single', 'dual'].includes(record.mode))
@@ -53,6 +53,15 @@ export function setupFor(optionId, section, catalog, color = 'blue', options = {
   const normalMode = option.mode !== 'unknown' ? option.mode : ownRecords.some(record => record.origin === 'measurement' && record.mode === 'single') ? 'single' : measured?.mode ?? base.mode;
   const selectedMode = options.allowColorOverride && ['single', 'dual'].includes(options.mode)
     ? options.mode : modeFor(option, color, ['single', 'dual'].includes(options.mode) ? options.mode : normalMode);
+  // Scope the line sample to this selection. ПВС and ШВВП share a handwritten
+  // base, but only ПВС has this measured pair. Dated admin records take priority.
+  const run = secondLineRun({ optionId: option.id, section, mode: selectedMode, material });
+  if (run.optionId) {
+    const sample = { baseId: base.id, cableId: base.cableId, optionId: run.optionId, section: run.section,
+      mode: run.mode, material: run.material, origin: 'measurement', source: 'Практичний замір · ПВС 1,5 · Docento',
+      maxSpeed: run.speed, extruder1: run.rpm1, extruder2: run.rpm, sikoraOuter: run.sikoraOuter, colorLead2: run.lead, leadBasis2: run.basis };
+    catalog = { ...catalog, calibrations: [...(catalog?.calibrations ?? []), sample] };
+  }
   const stored = practicalFor(option.id, section, catalog, selectedMode === 'unknown' ? undefined : selectedMode, color, { material });
   const practical = metric(stored);
   const annotations = SOURCE_ANNOTATIONS.filter(annotation => annotation[0] === card.source && annotation[2] === Number(section) && (annotation[1] === option.brand || annotation[1] === 'ПВС / ШВВП' && ['ПВС','ШВВП'].includes(option.brand)));
@@ -144,8 +153,7 @@ export function setupFor(optionId, section, catalog, color = 'blue', options = {
   const info = { material, coreClass, rpmConflict, rpmSpeedBasis, annotations, option, card, row, base, stored, practical, practicalSources: [...practicalSources].filter(Boolean), reference, forecast, effective, sources,
     mode: mode === 'unknown' ? forecast.mode ?? 'unknown' : mode, normalMode, color,
     stages: speedStages(effective.workingSpeed, sources.workingSpeed) };
-  const limited = applyMaterialLimit(info, material);
-  return { ...limited, warnings: cardWarnings(limited) };
+  return { ...withColorLeads(info), warnings: cardWarnings(info) };
 }
 
 export function tableSetups(catalog, selected = '') {

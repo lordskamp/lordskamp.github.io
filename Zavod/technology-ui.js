@@ -1,15 +1,15 @@
 import { fmt, number, colorName } from './core.js?v=61';
 import { PIGMENTS } from './technology.js?v=59';
 import { findVariants } from './catalog-options.js?v=59';
-import { csv, catalogArchive } from './store.js?v=62';
-import { DOCENTO_LIMIT, materialOptions } from './materials.js?v=61';
-import { leadBasis, scaleColorLead } from './color-lead.js?v=62';
+import { csv, catalogArchive } from './store.js?v=67';
+import { docentoAdvice, materialOptions } from './materials.js?v=67';
+import { leadBasis, scaleColorLead } from './color-lead.js?v=67';
 
-const journalKey = 'zavod-control-v1';
+export const journalKey = 'zavod-control-v1';
 const esc = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 const show = v => v == null ? '—' : typeof v === 'number' ? fmt(v, 3) : esc(v);
-const fields = { extruder1: '№1', extruder2: '№2', workingSpeed: 'м/хв', dorn: 'Дорн', matrix: 'Матриця',
-  sikoraWire: 'SIKORA 1', sikoraOuter: 'SIKORA 2', colorLead1: 'Барва 1, м', colorLead2: 'Барва 2, м' };
+const fields = { extruder1: 'Шнек №1, об/хв', extruder2: 'Шнек №2, об/хв', workingSpeed: 'Швидкість, м/хв', dorn: 'Дорн, мм', matrix: 'Матриця, мм',
+  sikoraWire: 'SIKORA · жила, мм', sikoraOuter: 'SIKORA · ізоляція, мм', colorLead1: 'Барвник №1, м', colorLead2: 'Барвник №2, м' };
 const table = (heads, rows) => `<div class="tech-table"><table><thead><tr>${heads.map(h => '<th>' + esc(h) + '</th>').join('')}</tr></thead><tbody>${rows.map(row => '<tr>' + row.map(v => '<td>' + show(v) + '</td>').join('') + '</tr>').join('')}</tbody></table></div>`;
 const details = (title, body) => `<details><summary>${esc(title)}</summary>${body}</details>`;
 
@@ -28,7 +28,7 @@ export function download(name, value) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 5000);
 }
-function historyRows() {
+export function historyRows() {
   const records = JSON.parse(localStorage.getItem(journalKey) ?? '[]');
   if (!Array.isArray(records)) throw new Error('Невідомий формат журналу');
   return records;
@@ -52,10 +52,25 @@ function rules({ card, option }) {
     p?.pigments && Object.entries(PIGMENTS).map(([color, code]) => colorName(color) + ' · ' + code).join(' / ')];
   return notes.filter(Boolean).map(n => '<p>' + esc(n) + '</p>').join('');
 }
+function comparisonTable(rows) {
+  const headings = ['Параметр', 'Практика', 'Прогноз', 'Карта'];
+  const active = headings.map((_, i) => i).filter(i => rows.some(row => row[i] != null));
+  const header = active.map(i => '<th scope="col">' + headings[i] + '</th>').join('');
+  const body = rows.map(row => {
+    const values = active.slice(1).map(i => {
+      if (row[i] == null) return '<td class="missing">—</td>';
+      return `<td><small>${headings[i]}</small>${i === 2 ? '≈ ' : ''}${show(row[i])}</td>`;
+    }).join('');
+    const empty = row.slice(1).every(v => v == null);
+    return `<tr><th scope="row">${esc(row[0])}${empty ? '<small>Немає даних</small>' : ''}</th>${values}</tr>`;
+  }).join('');
+  return `<table class="comparison"><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table>`;
+}
+
 export function comparison(info) {
   const { card, row, option, stored } = info, p = card.profile;
   const keys = Object.keys(fields).filter(key => !info.noDye || ['extruder1','workingSpeed','dorn','matrix'].includes(key));
-  const operating = info.manualSpeed || info.speedWarning ? '<p>Після обмеження або ручного вибору · ' + show(info.effective.workingSpeed)
+  const operating = info.manualSpeed || info.lineRun || info.speedWarning ? '<p>Робочий режим · ' + show(info.effective.workingSpeed)
     + ' м/хв · №1 ' + show(info.effective.extruder1) + ' / №2 ' + show(info.effective.extruder2) + '</p>' : '';
   const comparisonRows = keys.map(k => {
     if (k.startsWith('colorLead')) {
@@ -66,7 +81,7 @@ export function comparison(info) {
       const actual = measured ? lead.value : observed;
       const origin = measured ? lead.basis : basis;
       return [fields[k], actual == null ? null : fmt(actual) + (origin === 'end' ? ' до кінця' : ' до зупинки'),
-        lead?.source === 'forecast' ? fmt(lead.value) + ' до зупинки' : null, null];
+        lead?.source === 'forecast' && lead.value != null ? fmt(lead.value) + (lead.basis === 'end' ? ' до кінця' : ' до зупинки') : null, null];
     }
     const adjusted = info.manualSpeed && ['extruder1','extruder2','workingSpeed'].includes(k);
     return [fields[k], info.practical[k], p && ['dorn','matrix'].includes(k) ? null : adjusted ? info.effective[k] : info.forecast[k], info.reference[k]];
@@ -89,12 +104,15 @@ export function comparison(info) {
   return `<p>${esc(option.label)} · ${info.noDye ? 'Нитка' : show(row.section) + ' мм² · клас ' + show(info.coreClass)} · ${show(info.material ?? 'Пластик не вказано')}
     · ${info.mode === 'dual' ? '№1 + №2' : info.mode === 'single' ? '№1' : 'Режим не уточнено'}</p>
     ${(info.warnings ?? []).map(w => '<p class="tech-alert">' + esc(w) + '</p>').join('')}
-    ${table(['Поле','Практика','Прогноз','Карта'], comparisonRows)}
-    ${operating}<p>${extras}</p><p>— Немає даних або інший режим. Оберти в об/хв, розміри в мм. Прогноз №1 / №2 при V ${show((info.manualSpeed ? info.rpmSpeedBasis : info.forecast.rpmSpeedBasis)?.extruder1)} / ${show((info.manualSpeed ? info.rpmSpeedBasis : info.forecast.rpmSpeedBasis)?.extruder2)} м/хв.</p>
+    ${comparisonTable(comparisonRows)}
+    ${operating}
+    ${details('Деталі порівняння', (extras ? '<p>' + extras + '</p>' : '') +
+      '<p>— Немає даних або інший режим. Прогноз обертів при швидкості №1 / №2 · ' +
+      show((info.manualSpeed ? info.rpmSpeedBasis : info.forecast.rpmSpeedBasis)?.extruder1) + ' / ' +
+      show((info.manualSpeed ? info.rpmSpeedBasis : info.forecast.rpmSpeedBasis)?.extruder2) + ' м/хв.</p>')}
     ${provenance ? details('Джерела практичних значень', provenance) : ''}
-    ${info.noDye ? '' : limits(info)}
-    <p>${[p && 'PDF с. ' + (p.pages ?? p.page), option.standard, option.voltage, p?.material, card.source].filter(Boolean).map(esc).join(' · ')}</p>
-    ${zones}${details('Умови й примітки карти', rules(info) + (card.notes ?? []).map(n => '<p>' + esc(n) + '</p>').join(''))}`;
+    ${info.noDye ? '' : details('Допуски та випробування', limits(info))}
+    ${zones}${details('Умови й примітки карти', '<p>' + [p && 'PDF с. ' + (p.pages ?? p.page), option.standard, option.voltage, p?.material, card.source].filter(Boolean).map(esc).join(' · ') + '</p>' + rules(info) + (card.notes ?? []).map(n => '<p>' + esc(n) + '</p>').join(''))}`;
 }
 export function openTechnology(info, catalog, select) {
   const dialog = panel('Технологічна карта', comparison(info) + `
@@ -124,7 +142,8 @@ export function openTechnology(info, catalog, select) {
 export function inspectControl(info, values) {
   const { card, row } = info;
   const errors = [];
-  if (values.material === 'Docento' && number(values.rpm1) > DOCENTO_LIMIT) errors.push('Docento · №1 вище 60 об/хв');
+  const advice = docentoAdvice(values.material, number(values.rpm1));
+  if (advice) errors.push(advice);
   const check = (key, title, low, high) => {
     const value = number(values[key]);
     if (value == null) return;
