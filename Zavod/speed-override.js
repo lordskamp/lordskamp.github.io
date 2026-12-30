@@ -1,7 +1,7 @@
 import { number, positive, firstSpeed, secondSpeed } from './core.js?v=61';
-import { materialOf } from './materials.js?v=67';
+import { materialOf } from './materials.js?v=68';
 import { speedRpm } from './rpm.js?v=61';
-import { withColorLeads } from './color-lead.js?v=67';
+import { withColorLeads } from './color-lead.js?v=68';
 
 export const SPEED_STORAGE = 'zavod-working-speeds-v1';
 
@@ -22,7 +22,7 @@ export function retainWorkingSpeed(info, target) {
   if (!speed) return info;
   const result = speedSetup(info, speed);
   if (!result.error) return result.info;
-  return withColorLeads({ ...info, effective: { ...info.effective, workingSpeed: speed, extruder1: null, extruder2: null },
+  return withColorLeads({ ...info, materialNote:null, effective: { ...info.effective, workingSpeed: speed, extruder1: null, extruder2: null },
     sources: { ...info.sources, workingSpeed: 'manual', extruder1: null, extruder2: null },
     stages: { first: firstSpeed(speed), second: secondSpeed(speed), working: speed, source: 'manual' },
     speedWarning: 'Для цієї швидкості бракує даних про оберти.' });
@@ -40,9 +40,10 @@ export function speedSetup(info, target) {
     ? info.rpmSpeedBasis.extruder1 : info.rpmWorkingSpeed) : positive(info.effective.workingSpeed);
   if (thread && positive(info.finalDiameter) === null) return { info, error: 'Спочатку вкажи фінальний діаметр із завдання.' };
   if (thread && baseSpeed === null) return { info, error: 'Для перерахунку джгута потрібна швидкість, за якої записані ці оберти. Додай її в адмінський замір.' };
-  const rpm = speedRpm({ mode: info.mode, ...info.effective, maxSpeed: baseSpeed }, speed);
+  const basis = info.scaleFrom ?? info.effective;
+  const rpm = speedRpm({ mode: info.mode, ...basis, maxSpeed: info.scaleFrom?.workingSpeed ?? baseSpeed }, speed);
   if (rpm.first === null) return { info, error: rpm.message };
-  return { error: null, info: withColorLeads({ ...info,
+  return { error: null, info: withColorLeads({ ...info, materialNote:null,
     effective: { ...info.effective, workingSpeed: speed, extruder1: rpm.first, extruder2: rpm.second },
     sources: { ...info.sources, workingSpeed: 'manual', extruder1: 'manual', extruder2: info.mode === 'dual' ? 'manual' : info.sources.extruder2 },
     stages: { first: firstSpeed(speed), second: secondSpeed(speed), working: speed, source: 'manual' },

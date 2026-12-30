@@ -1,7 +1,9 @@
 import { fmt, firstColorPoint } from './core.js?v=61';
-import { docentoAdvice } from './materials.js?v=67';
-import { applyLineReading, lineReading, runKey } from './line-run.js?v=67';
-import { historyRows, journalKey } from './technology-ui.js?v=67';
+import { docentoAdvice } from './materials.js?v=68';
+import { applyLineReading, lineReading, runKey } from './line-run.js?v=68';
+import { historyRows, journalKey } from './technology-ui.js?v=68';
+import { speedSetup, speedLimit } from './speed-override.js?v=68';
+import { MARKING_MAX_SPEED } from './marking.js?v=68';
 
 const $ = id => document.getElementById(id);
 
@@ -26,6 +28,15 @@ export function createLineEditor({ write, date, productLabel, toast, onChange })
     }
   }
   try { reload(); } catch { toast('Локальний журнал недоступний.'); }
+  function observations() {
+    // Keep individual samples, never the merged display values of two runs.
+    try {
+      const rows = historyRows(), resets = new Map();
+      rows.forEach((r,i) => { if (r?.kind === 'line-run' && r.inactive) resets.set(r.key,i); });
+      return rows.filter((r,i) => r?.kind === 'line-run' ? i > (resets.get(r.key) ?? -1)
+        : r?.scrap === 0 && r.action1 !== 'off' && r.action2 !== 'off');
+    } catch { return []; }
+  }
   function apply(info, marking) {
     const key = runKey(info, marking);
     const saved = applyLineReading(info, active.get(key), marking);
@@ -34,13 +45,16 @@ export function createLineEditor({ write, date, productLabel, toast, onChange })
   function open(screw, original, current, marking, drum, length, bath) {
     const key = runKey(original, marking), draft = temporary.get(key);
     const dual = original.mode === 'dual', thread = original.option.coreKind === 'thread';
+    const base = applyLineReading(original, active.get(key), marking);
+    const scalingBase = applyLineReading(base, draft, marking);
+    const start = scalingBase.effective.workingSpeed;
     $('line-context').textContent = [productLabel(original.option.id,original.row.section,original.finalDiameter),
       original.material ?? 'Пластик не задано', marking && 'Маркування'].filter(Boolean).join(' · ');
     field('rpm2').closest('label').hidden = !dual;
     field('sikoraOuter').closest('label').hidden = thread;
     field('speed').value = current.effective.workingSpeed ?? '';
     for (const [name, prop] of [['rpm1','extruder1'],['rpm2','extruder2'],['sikoraOuter','sikoraOuter']]) {
-      field(name).value = draft?.speed === current.effective.workingSpeed ? draft[name] ?? '' : '';
+      field(name).value = screw && draft?.speed === current.effective.workingSpeed ? draft[name] ?? '' : '';
       field(name).placeholder = fmt(current.effective[prop]);
     }
     const error = message => {
@@ -61,23 +75,52 @@ export function createLineEditor({ write, date, productLabel, toast, onChange })
       }));
     } catch { error('Не вдалося прочитати журнал.'); }
     $('line-reset').hidden = !current.lineRun;
+    $('reset-working-speed').hidden = !current.manualSpeed || !!current.markingLimited && current.effective.workingSpeed === MARKING_MAX_SPEED;
     const read = () => lineReading(original, marking, Object.fromEntries(new window.FormData(form)));
+    const speedOnly = () => !['rpm1','rpm2','sikoraOuter'].some(k => field(k).value.trim());
+    function scaled() {
+      const result = speedSetup(scalingBase,field('speed').value);
+      if (result.error) throw Error(result.error);
+      if (marking && result.info.effective.workingSpeed > MARKING_MAX_SPEED) throw Error('З маркуванням максимум 150 м/хв.');
+      return result.info;
+    }
     function preview() {
       error('');
       const output = $('line-preview');
+      const onlySpeed = speedOnly();
+      $('line-save').disabled = onlySpeed;
+      $('apply-working-speed').disabled = false;
       try {
-        const run = read(), info = applyLineReading(applyLineReading(original, active.get(key), marking), run, marking);
-        const lines = (info.colorLeads ?? []).filter(l => run['rpm'+l.extruder]).map(l => {
+        const run = onlySpeed ? null : read();
+        const info = run ? applyLineReading(base,run,marking) : scaled();
+        const lines = (info.colorLeads ?? []).map(l => {
           if (l.value == null) return '№' + l.extruder + ' · немає даних';
           const at = firstColorPoint(length,bath,l.value,l.basis).at;
           return '№' + l.extruder + (l.source === 'practical' ? ' · замір ' : ' · ≈ ') + fmt(l.value) +
             (l.basis === 'end' ? ' м до кінця' : ' м до стопу') + (at == null ? '' : ' · на ' + fmt(at) + ' м');
         });
+        for (const i of [1,2]) field('rpm'+i).placeholder = fmt(info.effective['extruder'+i]);
+        if (onlySpeed) {
+          const e = info.effective;
+
+          lines.unshift('№1 · ' + fmt(e.extruder1) + (dual ? '   №2 · ' + fmt(e.extruder2) : '') + ' об/хв');
+        }
         output.textContent = [...lines, docentoAdvice(info.material,info.effective.extruder1)].filter(Boolean).join('\n') || 'Оберти введено';
-      } catch (e) { output.textContent = e.message; }
+      } catch (e) {
+        output.textContent = e.message;
+        $('apply-working-speed').disabled = $('line-save').disabled = true;
+      }
+    }
+    $('line-context').title = 'Початкова швидкість ' + fmt(start) + ' м/хв · найбільша в записах ' + fmt(speedLimit(base));
+    function changeSpeed(reset) {
+      const speed = reset ? start : scaled().effective.workingSpeed;
+      dialog.close();
+      onChange(key,speed === start ? 'reset-speed' : 'speed',speed);
+      toast(reset ? 'Початкову швидкість повернуто' : 'Швидкість та оберти перераховано');
     }
     function commit(action) {
       try {
+        if (action === 'apply' && speedOnly()) return changeSpeed(false);
         const run = action === 'reset' ? null : read();
         if (action === 'apply') temporary.set(key,run);
         else {
@@ -103,11 +146,13 @@ export function createLineEditor({ write, date, productLabel, toast, onChange })
     form.onsubmit = event => { event.preventDefault(); commit('apply'); };
     $('line-save').onclick = () => commit('save');
     $('line-reset').onclick = () => commit('reset');
+    $('reset-working-speed').onclick = () => changeSpeed(true);
     preview();
     dialog.showModal();
     dialog.scrollTop = 0;
-    field('rpm'+screw).focus();
-    field('rpm'+screw).select();
+    const focus = field(screw === '1' || dual && screw === '2' ? 'rpm'+screw : 'speed');
+    focus.focus();
+    focus.select();
   }
-  return { open, apply };
+  return { open, apply, observations };
 }

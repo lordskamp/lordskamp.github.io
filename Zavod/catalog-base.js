@@ -1,4 +1,4 @@
-import { compatibleMaterial, materialOf } from './materials.js?v=67';
+import { compatibleMaterial, materialOf } from './materials.js?v=68';
 import { CATALOG_OPTIONS } from './catalog-options.js?v=59';
 import { RECIPES } from './data.js?v=59';
 import { ALL_CARDS } from './reference-data.js?v=59';

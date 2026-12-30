@@ -1,4 +1,4 @@
-import { compatibleMaterial } from './materials.js?v=67';
+import { compatibleMaterial } from './materials.js?v=68';
 import { positive, firstSpeed, secondSpeed } from './core.js?v=61';
 
 export const THREAD_DORN = .95;

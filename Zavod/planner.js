@@ -1,6 +1,6 @@
-import { materialOf } from './materials.js?v=67';
+import { materialOf } from './materials.js?v=68';
 import { COLORS, number, splitterFor } from './core.js?v=61';
-import { dyeRequirements, dyeMode, normalizeDyeSlots, EMPTY_DYE } from './dye-slots.js?v=67';
+import { dyeRequirements, dyeMode, normalizeDyeSlots, EMPTY_DYE } from './dye-slots.js?v=68';
 
 export const MAX_DRUMS = 500;
 

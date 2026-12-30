@@ -1,24 +1,24 @@
-import { initReports } from './reports.js?v=67';
-import { openTechnology, download, comparison } from './technology-ui.js?v=67';
-import { initPhotoImport } from './photo-ui.js?v=67';
-import { CATALOG_CABLES as CABLES, CATALOG_BASES as RECIPES, optionFor, selectionFor, baseFor, recipeIdFor } from './catalog-base.js?v=67';
+import { initReports } from './reports.js?v=68';
+import { openTechnology, download, comparison } from './technology-ui.js?v=68';
+import { initPhotoImport } from './photo-ui.js?v=68';
+import { CATALOG_CABLES as CABLES, CATALOG_BASES as RECIPES, optionFor, selectionFor, baseFor, recipeIdFor } from './catalog-base.js?v=68';
 import { COLORS, DEFAULT_RULES, number, fmt, colorName } from './core.js?v=61';
-import { createPlannerUI, restorePlanner } from './plan-ui.js?v=67';
-import { drumStatus } from './planner.js?v=67';
+import { createPlannerUI, restorePlanner } from './plan-ui.js?v=68';
+import { drumStatus } from './planner.js?v=68';
 import { initTelegram, haptic, openSource, setBackHandler } from './telegram.js?v=59';
-import { FIELDS, catalogArchive, cachedCatalog, loadCatalog, api } from './store.js?v=67';
-import { setupFor, tableSetups, metricValues, VALUE_LABELS } from './setup-data.js?v=67';
+import { FIELDS, catalogArchive, cachedCatalog, loadCatalog, api } from './store.js?v=68';
+import { setupFor, tableSetups, metricValues, VALUE_LABELS } from './setup-data.js?v=68';
 import { SOURCE_ANNOTATIONS } from './reference-data.js?v=59';
 import { initSplicePlanner } from './splice-ui.js?v=61';
-import { inferMeasurementMode, measurementRecords, measurementSignature, refreshPendingMeasurements } from './measurement-input.js?v=67';
-import { SPEED_STORAGE, speedLimit, speedSetup, retainWorkingSpeed } from './speed-override.js?v=67';
-import { createLineEditor } from './line-editor.js?v=67';
-import { runKey } from './line-run.js?v=67';
-import { applyMarkingSpeed } from './marking.js?v=67';
+import { inferMeasurementMode, measurementRecords, measurementSignature, refreshPendingMeasurements } from './measurement-input.js?v=68';
+import { SPEED_STORAGE, retainWorkingSpeed } from './speed-override.js?v=68';
+import { createLineEditor } from './line-editor.js?v=68';
+import { runKey } from './line-run.js?v=68';
+import { applyMarkingSpeed } from './marking.js?v=68';
 import { modeFor } from './pv3-modes.js?v=59';
-import { leadBasis } from './color-lead.js?v=67';
-import { setupLeads, changeButton, editColorRun, colorSources } from './color-change-ui.js?v=67';
-import { docentoAdvice, materialOf, materialOptions } from './materials.js?v=67';
+import { leadBasis } from './color-lead.js?v=68';
+import { setupLeads, changeButton, editColorRun, colorSources } from './color-change-ui.js?v=68';
+import { docentoAdvice, materialOf, materialOptions } from './materials.js?v=68';
 
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -68,17 +68,17 @@ let setupFromPlan = false, setupPlanMarking = false, planDrum = null;
 const planLocked = () => planDrum && (drumStatus(planDrum) !== 'queued' || planDrum.idealColor || ['black','yellow-green'].includes(planDrum.color));
 const savedSpeeds = read(SPEED_STORAGE);
 const localSpeeds = savedSpeeds && typeof savedSpeeds === 'object' && !Array.isArray(savedSpeeds) ? savedSpeeds : {};
-let speedEditContext = null;
 let currentLead = [];
 const selectedMaterial = () => materialOf(planDrum ? planDrum.material : state.material);
-const lineEditor = createLineEditor({ write, date, productLabel, toast, onChange(key, action) {
-  delete localSpeeds[key];
+const lineEditor = createLineEditor({ write, date, productLabel, toast, onChange(key, action, speed) {
+  if (action === 'speed') localSpeeds[key] = speed;
+  else delete localSpeeds[key];
   if (action !== 'apply') write(SPEED_STORAGE, localSpeeds);
-  renderSetup(); haptic();
+  renderSetup(); $('edit-line').focus({preventScroll:true}); haptic();
 } });
 const localSetup = (cableId, section, color, finalDiameter, mode, allowColorOverride = false, coreClass, material, marking = false) => {
   const preferred = mode ?? (allowColorOverride ? 'dual' : undefined);
-  const original = setupFor(cableId, section, catalog, color, { finalDiameter, coreClass, material, mode: allowColorOverride ? preferred : preferred ? modeFor(optionFor(cableId), color, preferred) : undefined, allowColorOverride });
+  const original = setupFor(cableId, section, catalog, color, { observations:lineEditor.observations(), standalone:!planDrum && view === 'setup', finalDiameter, coreClass, material, mode: allowColorOverride ? preferred : preferred ? modeFor(optionFor(cableId), color, preferred) : undefined, allowColorOverride });
   const base = lineEditor.apply(original, marking), selected = localSpeeds[runKey(base,marking)];
   return selected == null ? base : retainWorkingSpeed(base, selected);
 };
@@ -175,9 +175,11 @@ function renderSetup() {
   if (advice) warnings.add(advice);
   if (thread && info.effective.extruder1 == null) warnings.add('Вкажи діаметр із завдання.');
   if (setupFromPlan && setupPlanMarking) warnings.add('Маркування · увімкни принтер. Швидкість до 150 м/хв.');
-  if (info.sources.workingSpeed === 'forecast') warnings.add('Прогноз швидкості — перевір на лінії.');
+  if (info.materialNote) warnings.add(info.materialNote);
+  else if (info.sources.workingSpeed === 'forecast') warnings.add('Прогноз швидкості — перевір на лінії.');
   for (const key of single ? ['extruder1'] : ['extruder1', 'extruder2']) {
     const basis = number(info.forecast.rpmSpeedBasis?.[key]);
+    if (info.materialNote) continue;
     if (info.lineRun && ['entered','practical'].includes(info.sources[key])) continue;
     if (!info.manualSpeed && info.forecast[key] != null && (!basis || basis !== number(info.effective.workingSpeed))) {
       warnings.add(`№${key.at(-1)} · ${basis ? 'прогноз для іншої швидкості, ' + fmt(basis) + ' м/хв.' : 'швидкість заміру невідома.'}`);
@@ -188,12 +190,12 @@ function renderSetup() {
   const flag = key => info.effective[key] == null ? 'Немає даних' : '';
   const rpm = n => {
     const key = 'extruder' + n, off = n === 2 && single;
-    const action = info.sources[key] === 'entered' ? 'Вручну' : info.lineRun?.['rpm'+n] && info.sources[key] === 'practical' ? 'Мій замір' : 'Змінити';
-    return `<button type="button" class="instrument" data-screw="${n}" ${off ? 'disabled' : 'aria-haspopup="dialog"'}>
+    const action = info.sources[key] === 'entered' ? 'Вручну' : info.lineRun?.['rpm'+n] && info.sources[key] === 'practical' ? 'Мій замір' : flag(key);
+    return `<span class="instrument" data-screw="${n}">
       <span>Шнек №${n} <small>об/хв</small></span>
       ${off ? '<strong class="readout off">—</strong>' : value(key)}
-      ${off ? '' : '<small><u>' + action + '</u></small>'}
-    </button>`;
+      ${off || !action ? '' : '<small>' + action + '</small>'}
+    </span>`;
   };
   const dimension = (key, title) => {
     const icon = key === 'dorn' ? 'DORN' : key === 'matrix' ? 'MATRIX' : '';
@@ -209,13 +211,13 @@ function renderSetup() {
       </button>
       ${context}<button type="button" class="text-action" data-dialog="source-details" aria-haspopup="dialog">Деталі</button>
     </div>
-    <div class="production">
+    <button type="button" class="production" id="edit-line" aria-haspopup="dialog">
       ${rpm(1)}${thread ? '' : rpm(2)}
-      <button type="button" class="instrument" id="edit-working-speed" aria-label="Змінити робочу швидкість, ${fmt(info.stages.working)} м/хв" aria-haspopup="dialog">
+      <span class="instrument" id="edit-working-speed">
         <span>Робоча <small>м/хв</small></span>${value('workingSpeed')}
         <small>${flag('workingSpeed')}<u>Змінити</u></small>
-      </button>
-    </div>
+      </span>
+    </button>
     <div class="speed-stages"><span>Запуск <b>${fmt(info.stages.first)}</b> м/хв</span><span>Проміжна <b>${fmt(info.stages.second)}</b> м/хв</span></div>
     <section class="setup-geometry" aria-label="Розміри в міліметрах">
       ${thread ? '' : dimension('sikoraWire','SIKORA · жила') + dimension('sikoraOuter','SIKORA · ізоляція')}
@@ -276,45 +278,8 @@ $('color-length').addEventListener('input', event => {
 $('color-point').addEventListener('click', event => {
   if (event.target.closest('[data-setup="first-change"]') && currentLead.length) editColorRun(currentLead, $('color-length').value, state.rules.bath, setupPlanMarking);
 });
-function checkSpeed(value) {
-  if (setupPlanMarking && number(value) > 150) return { error: 'З маркуванням максимум 150 м/хв.' };
-  return speedSetup(speedEditContext.info, value);
-}
-function previewWorkingSpeed() {
-  if (!speedEditContext) return;
-  const { info, error } = checkSpeed($('working-speed-input').value);
-  const message = error || docentoAdvice(info.material, info.effective.extruder1);
-  $('working-speed-message').textContent = message;
-  $('working-speed-message').classList.toggle('error', Boolean(error));
-  $('working-speed-message').hidden = !message;
-  $('working-speed-preview').textContent = error ? '—' : `№1: ${fmt(info.effective.extruder1)}${info.mode === 'dual' ? ` · №2: ${fmt(info.effective.extruder2)}` : ' · №2 вимкнено'} об/хв`;
-  $('apply-working-speed').disabled = Boolean(error);
-}
 function baseSetup() {
-  return setupFor(state.cableId, state.section, catalog, planDrum?.color ?? 'blue', { material: selectedMaterial(), coreClass: planDrum?.coreClass, finalDiameter: state.finalDiameter, mode: planDrum?.mode ?? state.setupExtruderModes[state.cableId] ?? 'dual', allowColorOverride: true });
-}
-function openWorkingSpeed() {
-  const info = lineEditor.apply(baseSetup(), setupPlanMarking);
-  speedEditContext = { info, key: runKey(info,setupPlanMarking) };
-  $('working-speed-input').value = String(setup().effective.workingSpeed ?? '');
-  const limit = speedLimit(info);
-  $('working-speed-limit').textContent = `Початкова: ${fmt(info.effective.workingSpeed)} м/хв.${limit === null ? '' : ` Найбільша в записах: ${fmt(limit)}.`}`;
-  $('reset-working-speed').hidden = localSpeeds[speedEditContext.key] == null;
-  previewWorkingSpeed(); $('working-speed-dialog').showModal();
-  $('working-speed-input').focus(); $('working-speed-input').select();
-}
-function saveWorkingSpeed(reset = false) {
-  if (!speedEditContext) return;
-  const speed = number($('working-speed-input').value);
-  if (!reset && checkSpeed(speed).error) { previewWorkingSpeed(); return; }
-  if (reset || speed === number(speedEditContext.info.effective.workingSpeed)) delete localSpeeds[speedEditContext.key];
-  else localSpeeds[speedEditContext.key] = speed;
-  const saved = write(SPEED_STORAGE, localSpeeds);
-  $('working-speed-dialog').close(); renderSetup();
-  $('edit-working-speed').focus({ preventScroll: true });
-  if (view === 'plan') renderPlan();
-  toast(saved ? reset ? 'Початкову швидкість повернуто' : 'Швидкість та оберти перераховано' : 'Швидкість застосовано. Не вдалося зберегти її на пристрої.');
-  haptic();
+  return setupFor(state.cableId, state.section, catalog, planDrum?.color ?? 'blue', { observations:lineEditor.observations(), standalone:!planDrum && view === 'setup', material: selectedMaterial(), coreClass: planDrum?.coreClass, finalDiameter: state.finalDiameter, mode: planDrum?.mode ?? state.setupExtruderModes[state.cableId] ?? 'dual', allowColorOverride: true });
 }
 function sourceContent(r, selectedInfo) {
   const original = RECIPES.find(row => row.id === (r.baseId || r.id));
@@ -367,6 +332,10 @@ function forecastContent(forecast) {
     'related-empirical': 'Практичні оберти схожих кабелів',
     'measured-lead': 'Практичне випередження зміни барвника',
     'first-line-trial': 'За швидкістю й обертами №1 від заміру 700 м до зупинки',
+    'material-pairs': 'Порівняння Padana й Docento цієї марки',
+    'material-journal': 'Медіана записів журналу для цього режиму',
+    'material-baseline': 'Базовий режим без окремого заміру пластику',
+    'docento-start': 'Пропорційний перерахунок від базового режиму до рекомендованих 60 об/хв №1',
     'material-bypass': 'Байпас №1 для вибраного пластику',
     'second-local-trial': 'Байпас №2 з поправкою за лінійним заміром',
     'second-pvs-docento': 'Байпас №2 і замір ПВС 1,5 на Docento при 300 м/хв і 100 об/хв',
@@ -451,7 +420,7 @@ async function copyPlan() {
     const sikora = isThread(drum.cableId) ? '' : ` Сікора ${labeled('sikoraWire')} / ${labeled('sikoraOuter')}.`;
     lines.push(`\nБарабан ${i + 1}${planner.journalNumber(drum) == null ? '' : ' · журнал №' + planner.journalNumber(drum)}${drum.name ? ' · ' + drum.name : ''}: ${planner.drumTitle(drum)} · ${isThread(drum.cableId) ? 'без барвника' : colorName(drum.color) + (drum.coreNumber ? ' №' + drum.coreNumber : '')}, ${drum.length} м.`, `Оберти шнека №1 ${labeled('extruder1')}, №2 ${r.mode === 'single' ? 'вимк.' : labeled('extruder2')} об/хв.${sikora} Дорн ${labeled('dorn')}, матриця ${labeled('matrix')}. Швидкості: 1 — ${fmt(info.stages.first)}, 2 — ${fmt(info.stages.second)}, робоча — ${labeled('workingSpeed')} м/хв.`, `Стан: ${drumStatus(drum) === 'done' ? 'готово' : drumStatus(drum) === 'active' ? 'в роботі' : 'у черзі'}. ${result.target > 0 ? `На екрані: ${fmt(result.target)} м.` : 'Завдання зупинки потребує уточнення.'}`, ...result.errors, ...(result.warnings || []), 'Пластик · ' + (info.material ?? 'не вказано'), ...result.events.map(e => {
       const lead = result.leads.find(l => l.extruder === e.extruder);
-      const source = lead?.source === 'practical' ? 'практичний замір' : 'прогноз · низька впевненість';
+      const source = lead?.source === 'practical' ? 'практичний замір' : lead?.confidence === 'medium' ? 'прогноз · середня впевненість' : 'прогноз · низька впевненість';
       return `${fmt(e.at)} м · барвник №${e.extruder} — ${e.dye} · ${fmt(e.lead)} м до ${lead?.basis === 'end' ? 'кінця' : 'зупинки'} · ${source}`;
     }));
     if (drum.marking) lines.push('Маркування: увімкнути принтер; швидкість не більше 150 м/хв.');
@@ -759,8 +728,7 @@ document.addEventListener('click', event => {
   if (target.dataset.close) $(target.dataset.close).close();
   if (target.classList.contains('source-link')) { event.preventDefault(); openSource(target.href); }
   if (target.dataset.record) openRecord(target.dataset.record);
-  if (target.id === 'edit-working-speed') openWorkingSpeed();
-  if (target.dataset.screw) lineEditor.open(target.dataset.screw, baseSetup(), setup(), setupPlanMarking, planDrum, $('color-length').value, state.rules.bath);
+  if (target.id === 'edit-line') lineEditor.open(event.target.closest('[data-screw]')?.dataset.screw, baseSetup(), setup(), setupPlanMarking, planDrum, $('color-length').value, state.rules.bath);
   if (target.id === 'tech-open') openTechnology(setup(), catalog, id => {
     $('cable').value = id;
     $('cable').dispatchEvent(new window.Event('change'));
@@ -894,9 +862,6 @@ $('measurement-form').addEventListener('input', event => {
   saveDraft();
 });
 $('measurement-form').addEventListener('submit', event => void saveMeasurement(event));
-$('working-speed-input').addEventListener('input', previewWorkingSpeed);
-$('working-speed-form').addEventListener('submit', event => { event.preventDefault(); saveWorkingSpeed(); });
-$('reset-working-speed').addEventListener('click', () => saveWorkingSpeed(true));
 let visitRecorded = false, photoStartHandled = false;
 function startTelegram() {
   initTelegram();

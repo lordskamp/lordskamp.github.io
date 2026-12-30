@@ -1,9 +1,9 @@
 import { fmt, number, colorName } from './core.js?v=61';
 import { PIGMENTS } from './technology.js?v=59';
 import { findVariants } from './catalog-options.js?v=59';
-import { csv, catalogArchive } from './store.js?v=67';
-import { docentoAdvice, materialOptions } from './materials.js?v=67';
-import { leadBasis, scaleColorLead } from './color-lead.js?v=67';
+import { csv, catalogArchive } from './store.js?v=68';
+import { docentoAdvice, materialOptions } from './materials.js?v=68';
+import { leadBasis, scaleColorLead } from './color-lead.js?v=68';
 
 export const journalKey = 'zavod-control-v1';
 const esc = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
@@ -182,7 +182,7 @@ export function openControl(drum, info, journal, next, onSave) {
     ${metal ? limits(info) : ''}${details('Звірити карту', comparison(info))}
     <form class="control-form"><h3>Перевірка перед пуском</h3><p class="quiet">Відміть перевірене також після зміни позиції.</p>
     <div class="tech-grid">${checks.filter((_,i) => metal || [0,2,4,7,8].includes(i)).map(c => '<label><input type="checkbox" name="check" value="' + c + '">' + c + '</label>').join('')}</div>
-    <h3>Фактичні значення</h3><p class="quiet">Невідомі значення залиш порожніми.</p>
+    <h3>Фактичні значення</h3><p class="quiet">Для прогнозу запиши пластик, швидкість, фактичні оберти, SIKORA, обидва кольори, дію та метри до зупинки. Якщо браку не було, введи 0 м. Невідоме залиш порожнім.</p>
     <div class="tech-grid"><label>Пластик<select name="material">${materialOptions(drum.material ?? info.material)}</select></label><label>Виробник / партія<input name="lot"></label>
     ${metal ? `<label>З кольору<input name="from" value="${esc(colorName(drum.color))}"></label><label>На колір<input name="to" value="${next && next.cableId !== 'thread-bundle' ? esc(colorName(next.color)) : ''}"></label>
     ${action(1)}${dual ? action(2) : ''}<label>Відлік<select name="basis"><option value="">—</option><option value="stop">До зупинки</option><option value="end">До кінця</option></select></label>` : ''}

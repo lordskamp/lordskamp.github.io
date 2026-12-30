@@ -1,7 +1,7 @@
 import { firstColorPoint, fmt, positive } from './core.js?v=61';
-import { colorLeadFor, estimateColorLead1, estimateColorLead2, BYPASS_TRIALS, COLOR_LEAD1_RUN, COLOR_LEAD2_RUN, PVS_DOCENTO_RUN, DECEMBER_NOTES } from './color-lead.js?v=67';
-import { docentoAdvice, materialOf } from './materials.js?v=67';
-import { MARKING_MAX_SPEED } from './marking.js?v=67';
+import { colorLeadFor, estimateColorLead1, estimateColorLead2, BYPASS_TRIALS, COLOR_LEAD1_RUN, COLOR_LEAD2_RUN, PVS_DOCENTO_RUN, DECEMBER_NOTES } from './color-lead.js?v=68';
+import { docentoAdvice, materialOf } from './materials.js?v=68';
+import { MARKING_MAX_SPEED } from './marking.js?v=68';
 
 const $ = id => document.getElementById(id);
 const measured = lead => lead.source === 'practical' || lead.method === 'measured-value';
@@ -12,7 +12,7 @@ function leadSource(lead) {
   if (measured(lead)) return 'Практичний замір';
   if (guide(lead)) return 'За класом';
   if (lead.method === 'default-lead') return 'Налаштування';
-  return 'Прогноз';
+  return lead.confidence === 'medium' ? 'Прогноз за журналом · ' + lead.sampleCount + ' шт.' : 'Прогноз';
 }
 
 // The right-hand column always means a counter reading. The advance and its
@@ -37,8 +37,7 @@ export function changeButton(values, length, bath, action = 'setup', plan = null
     const advance = lead.value == null ? 'Бракує даних' : late ? 'Після зупинки · звірити'
       : stopAt !== null && at === null ? 'До початку барабана' : after ? 'Після зупинки'
       : `За ${fmt(lead.value)} м до ${end ? 'кінця' : 'стопу'}`;
-    // Without a counter reading there is no ≈ mark next to the number.
-    const origin = plan || measured(lead) || at == null ? ' · ' + leadSource(lead) : '';
+    const origin = ' · ' + leadSource(lead);
     return { title: `Перемкнути №${lead.extruder}${event ? ' · ' + event.dye.toLowerCase().replaceAll(' ', '\u00a0') : ''}`,
       at, approximate: !measured(lead), warning, after, hint: advance + origin };
   });
@@ -46,9 +45,16 @@ export function changeButton(values, length, bath, action = 'setup', plan = null
     hint: badLength ? 'Перевір довжину' : `У ванні ${fmt(bath)} м` });
   // No length yet? Retain screw order. A zero lead is an action after the stop.
   if (stopAt != null) rows.sort((a, b) => (a.at ?? -1) - (b.at ?? -1) || Number(!!a.after) - Number(!!b.after));
+  const estimated = leads.filter(l => !measured(l) && l.value != null);
+  const confidence = ['low','medium'].map(level => {
+    const group = estimated.filter(l => (l.confidence ?? 'low') === level);
+    if (!group.length) return '';
+    const name = level === 'medium' ? 'Середня впевненість' : 'Низька впевненість';
+    return (group.length === leads.length ? '≈ ' : '№' + group[0].extruder + ' · ') + name;
+  }).filter(Boolean).join('<br>');
   const trial = leads.length ? `<button type="button" class="text-action color-change" data-${action}="first-change" aria-haspopup="dialog">Пробний розрахунок</button>` : '';
   return `<div class="event-list" aria-label="Покази лічильника${materialOf(leads[0]?.material) ? ' · ' + materialOf(leads[0].material) : ''}">${rows.map(eventRow).join('')}</div>
-    <div class="trial-line">${leads.some(l => !measured(l) && l.value != null) ? '<small>≈ Низька впевненість</small>' : ''}${trial}</div>`;
+    <div class="trial-line">${confidence ? '<small>' + confidence + '</small>' : ''}${trial}</div>`;
 }
 
 export function colorSources(info, leads = setupLeads(info)) {
@@ -60,6 +66,9 @@ export function colorSources(info, leads = setupLeads(info)) {
   const [a, b] = DECEMBER_NOTES;
   return `<details><summary>Заміри й розрахунок зміни кольору</summary>
     <p>${origins}</p>
+    <p>Щоб уточнити прогноз, у плані відкрий «Контроль і журнал». Запиши пластик, обидва кольори, швидкість і фактичні оберти, SIKORA, дію шнека, метри до зупинки та брак. Вкажи 0 м, якщо браку не було.</p>
+    <p>Середня впевненість потребує щонайменше двох різних барабанів без браку в подібному режимі. Розкид обертів до зупинки має бути до 10% від медіани. У плані звіряємо однаковий перехід кольорів, на головній без барабана потрібні різні переходи. Поза діапазоном замірів впевненість низька.</p>
+    <p>ПВС 1,5 · Padana · 400 м/хв · №1/№2 81/118 об/хв · SIKORA 2,80 мм. Старі 2000 м відраховували до кінця.</p>
     <p>На лінії · пластик не уточнено.<br>${runs.join('<br>')}</p>
     <p>ПВС 1,5 · Docento · ${pvs.speed} м/хв · №1/№2 ${pvs.rpm1}/${pvs.rpm} об/хв. №2 перемкнули за ${pvs.lead} м до зупинки. SIKORA · ізоляція 2,87 мм. Для №1 рекомендовано до 60 об/хв.</p>
     <p>Байпас · до першої появи кольору.<br>${observations.join('<br>')}</p>
@@ -85,7 +94,8 @@ export function editColorRun(leads, length, bath, marking) {
   $('color-run-note').textContent = leads.map(l => {
     const basis = l.basis === 'end' ? 'кінця' : 'зупинки';
     const source = measured(l) ? 'Практичний замір' : guide(l) ? 'Орієнтир за класом' : l.value == null ? 'Немає даних' : 'Прогноз';
-    const origin = l.method === 'material-bypass' ? ' · байпас' : l.method === 'first-line-trial' ? ' · заїзд 320/67'
+    const origin = l.method === 'journal-turns' ? ' · журнал, барабанів ' + l.sampleCount + ' · середня впевненість'
+      : l.method === 'material-bypass' ? ' · байпас' : l.method === 'first-line-trial' ? ' · заїзд 320/67'
       : l.method === 'second-pvs-docento' ? ' · ПВС 1,5 · заїзд 300/100'
       : l.method === 'second-local-trial' ? measured(l) ? ' · заїзд 510/105' : ' · байпас і заїзд 510/105' : '';
     const point = firstColorPoint(length, bath, l.value, l.basis);
@@ -104,9 +114,9 @@ export function editColorRun(leads, length, bath, marking) {
     preview.textContent = leads.map(l => {
       const i = l.extruder, rpm = positive($('color-rpm-' + i).value);
       if (!v || !rpm) return `№${i} · введи швидкість і оберти`;
-      const trial = measured(l) && v === l.speed && rpm === l.rpm ? l
+      const trial = v === l.speed && rpm === l.rpm ? l
         : i === 1 ? estimateColorLead1({ speed: v, rpm, material })
-          : estimateColorLead2({ optionId: l.optionId, section: l.section, sikoraOuter: l.sikoraOuter, speed: v, rpm, material });
+          : estimateColorLead2({ optionId: l.optionId, section: l.section, conductorClass:l.conductorClass, sikoraOuter: l.sikoraOuter, speed: v, rpm, material });
       if (trial.value === null) return `№${i} · перевір швидкість і оберти`;
       const point = firstColorPoint(length, bath, trial.value, trial.basis);
       if (point.at != null && point.at > point.stopAt) return `№${i} · замір від кінця дає точку після зупинки`;

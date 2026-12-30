@@ -33,7 +33,7 @@ test('ПВС 1.5 Docento E2 is measured from the stop, including in the drum pla
   const changed = estimateColorLead2({...input,speed:240});
   near(changed.rawTurns, .8 * lead.turns + .2 * bypassTurns(2));
   assert.equal(changed.value, Math.floor(Math.floor(changed.rawTurns) * 2.4));
-  for (const other of [{optionId:'pvs-380--shvvp'},{optionId:undefined},{section:2.5},{material:null},{material:'Padana'},{material:'PPI'}]) {
+  for (const other of [{optionId:'pvs-380--shvvp'},{optionId:undefined},{section:2.5},{conductorClass:4},{material:null},{material:'Padana'},{material:'PPI'}]) {
     const result = estimateColorLead2({...input,...other});
     assert.deepEqual([result.value,result.source],[1860,'forecast']);
   }
@@ -108,6 +108,56 @@ test('Docento advice never blocks entry, marking and missing fields still matter
   assert.equal(lineReading({...info,mode:'single'},false,{speed:300,rpm1:61,rpm2:99}).rpm2,null);
 });
 
+test('ПВС Padana/Docento comparison is scoped, replaces neither the old end cue nor an actual operating pair', () => {
+  const pvs = (material,s,extra={}) => setupFor('pvs-380--pvs',s,cat,'yellow-green',{material,...extra});
+  const pair = info => ['workingSpeed','extruder1','extruder2'].map(k => info.effective[k]);
+  const padana = pvs('Padana',1.5), doc = pvs('Docento',1.5);
+  assert.deepEqual(pair(padana),[400,81,118]);
+  assert.equal(padana.stored.material,'Padana');
+  assert.deepEqual([padana.colorLeads[1].value,padana.colorLeads[1].basis],[2000,'end']);
+  assert.deepEqual(pair(doc),[300,63,100]);
+  assert.deepEqual([doc.colorLeads[1].value,doc.colorLeads[1].basis],[2200,'stop']);
+  const projected = pvs('Docento',2.5);
+  assert.deepEqual(pair(projected),[180,60.7,84.7]);
+  assert.equal(projected.forecast.fieldMethods.workingSpeed,'material-pairs');
+  assert.equal(projected.practical.workingSpeed,240);
+  assert.equal(projected.sources.extruder1,'forecast');
+  assert.deepEqual(pair(pvs('Padana',2.5)),[240,78,100]);
+  assert.equal(pvs('Padana',2.5).stored.material,undefined);
+  assert.notEqual(setupFor('pvs-380--shvvp',2.5,cat,'blue',{material:'Docento'}).forecast.fieldMethods.workingSpeed,'material-pairs');
+  assert.notEqual(pvs('Docento',2.5,{coreClass:4}).forecast.fieldMethods.workingSpeed,'material-pairs');
+  const run = {optionId:'pvs-380--pvs',mode:'dual',coreClass:5,section:1,material:'Padana',speed:400,rpm1:80,rpm2:100,sikoraOuter:2.5};
+  const other = {...run,material:'Docento',speed:320,rpm1:68,rpm2:90};
+  const forecast = changes => pvs('Docento',2.5,{observations:[run,{...other,...changes}]});
+  assert.deepEqual(pair(forecast({})),[192,66.3,90]);
+  for (const changes of [{material:null},{mode:'single'},{marking:true},{sikoraOuter:2.55},{rpm1:null},{speed:null},{inactive:true}]) {
+    assert.deepEqual(pair(forecast(changes)),pair(projected));
+  }
+  const manual = speedSetup(select('Docento'),800).info;
+  assert.deepEqual(pair(manual),[800,140,195]);
+  assert.equal(manual.materialNote,null);
+});
+
+test('confidence belongs to each screw and needs independent, consistent, stop-relative runs', () => {
+  const info = select('Padana'), lead = info.colorLeads[0];
+  const drum = {section:1.5,color:'yellow-green'}, next = {color:'blue'};
+  const a = {optionId:info.option.id,section:1.5,mode:info.mode,coreClass:info.coreClass,material:info.material,
+    from:colorName(drum.color),to:colorName(next.color),drumId:'a',sikoraOuter:2.6,speed:720,rpm1:126,action1:'zero',lead1:1000,basis:'stop',scrap:0};
+  const b = {...a,drumId:'b',speed:880,rpm1:154,action1:'switch',lead1:1020};
+  const check = changes => journalLead([a,{...b,...changes}],lead,info,drum,next);
+  const medium = check({});
+  assert.deepEqual([medium.confidence,medium.source,medium.sampleCount,medium.turns,medium.value],['medium','forecast',2,176,1005]);
+  assert.match(changeButton([medium,info.colorLeads[1]],15000,150), /№2 · Низька впевненість.*№1 · Середня впевненість/);
+  for (const changes of [{drumId:'a'},{basis:'end'},{lead1:1300},{speed:750},{action1:'off'},{to:'?'},{marking:true},{scrap:null},{scrap:2},{material:'PPI'},{sikoraOuter:null},{sikoraOuter:2.7}]) {
+    assert.equal(check(changes),lead);
+  }
+  assert.equal(journalLead([a,b],lead,info),lead);
+  const main = setupFor(info.option.id,1.5,cat,'blue',{mode:'dual',allowColorOverride:true,material:'Padana',
+    standalone:true,observations:[a,{...b,to:colorName('brown')}]});
+  assert.equal(main.colorLeads[0].confidence,'medium');
+  assert.equal(main.colorLeads[1].confidence,'low');
+});
+
 test('bypass samples represent first appearance, one corrected observation at 67, no imputed plastics', () => {
   assert.deepEqual(BYPASS_TRIALS.map(r => [r.extruder, r.material, r.rpm, r.seconds]), [
     [1,'Padana',50,250], [1,'Docento',67,136], [1,'Docento',70,140], [2,null,100,510], [2,null,140,370],
@@ -146,15 +196,15 @@ test('E2 stop anchor reproduces 2300 while estimates round down and taper the by
   assert.equal(colorLeadFor(info,2).value,2300);
 });
 
-test('ВВГнг-П 1,5 uses the active pair and Docento only adds advice without modifying source values', () => {
+test('ВВГнг-П 1,5 has an editable Docento start estimate without overwriting the untagged pair', () => {
   const before = structuredClone(cat), raw = select(null), doc = select('Docento'), padana = select('Padana'), ppi = select('PPI');
   const values = ({effective:e}) => [e.workingSpeed,e.extruder1,e.extruder2,e.colorLead1,e.colorLead2];
   assert.deepEqual(values(raw),[800,140,195,834,2186]);
-  assert.deepEqual(values(doc),[800,140,195,897,2186]);
+  assert.deepEqual(values(doc),[342.8,60,83.6,896,2185]);
   assert.deepEqual(values(padana),[800,140,195,1188,2186]);
   assert.deepEqual(values(ppi),values(raw));
   assert.deepEqual([doc.practical.workingSpeed,doc.practical.extruder1,doc.practical.extruder2],[800,140,195]);
-  assert.equal(productionSpeed(doc).value,800);
+  assert.equal(productionSpeed(doc).value,342.8);
   assert.equal(speedSetup(doc,400).info.effective.extruder1,70);
   assert.equal(speedSetup(doc,200).info.effective.extruder1,35);
   const marked = applyMarkingSpeed(doc,true);

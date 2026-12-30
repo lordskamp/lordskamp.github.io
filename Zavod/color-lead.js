@@ -1,5 +1,5 @@
 import { number, positive, colorName } from './core.js?v=61';
-import { materialOf } from './materials.js?v=67';
+import { materialOf } from './materials.js?v=68';
 
 // First trace of new pigment at the bypass, not the time to purge the head.
 // 136 s supersedes the original 135 s observation (one observation, not two).
@@ -19,10 +19,10 @@ export const PVS_DOCENTO_RUN = Object.freeze({
   speed: 300, rpm1: 63, rpm: 100, sikoraOuter: 2.87, lead: 2200, basis: 'stop',
 });
 
-export function secondLineRun({ optionId, section, material, mode = 'dual' }) {
+export function secondLineRun({ optionId, section, material, mode = 'dual', conductorClass }) {
   const run = PVS_DOCENTO_RUN;
   return optionId === run.optionId && positive(section) === run.section && material === run.material && mode === run.mode
-    ? run : COLOR_LEAD2_RUN;
+    && (conductorClass == null || number(conductorClass) === 5) ? run : COLOR_LEAD2_RUN;
 }
 
 // Directional checks only. No known conversion to a stop-relative counter.
@@ -47,7 +47,7 @@ export const leadBasis = (extruder, basis) => ['end', 'stop'].includes(basis) ? 
 function lineEstimate(extruder, input = {}) {
   const { speed, rpm, material, practicalLead, basis, noDye, optionId, section } = input;
   const v = positive(speed), n = positive(rpm);
-  const empty = { extruder, optionId, section, sikoraOuter: input.sikoraOuter, value: null, method: null, confidence: null, source: null, basis: 'stop', speed: v, rpm: n, material: materialOf(material) };
+  const empty = { extruder, optionId, section, conductorClass: input.conductorClass, sikoraOuter: input.sikoraOuter, value: null, method: null, confidence: null, source: null, basis: 'stop', speed: v, rpm: n, material: materialOf(material) };
   if (noDye) return empty;
   if (nonnegative(practicalLead)) return { ...empty, value: number(practicalLead), method: 'measured-value',
     basis: leadBasis(extruder, basis), confidence: 'high', source: 'practical' };
@@ -106,7 +106,7 @@ export function colorLeadFor(info, extruder, run = null) {
   const noDye = info.noDye || info.option?.coreKind === 'thread' || (extruder === 2 && info.mode !== 'dual');
   const basis = direct ? direct['leadBasis' + extruder] : meta ? meta.basis : info.stored?.['leadBasis' + extruder];
   const estimate = lineEstimate(extruder, { speed, rpm, practicalLead, material, noDye, basis, sikoraOuter,
-    optionId: info.option?.id, section: info.row?.section });
+    optionId: info.option?.id, section: info.row?.section, conductorClass: info.coreClass });
   if (!run && !noDye && extruder === 2 && estimate.value == null) {
     const guide = estimateColorLead2({ conductorClass: info.coreClass, section: info.row?.section, mode: info.mode });
     if (guide.value !== null) return { ...estimate, ...guide, manual: false };
@@ -114,18 +114,42 @@ export function colorLeadFor(info, extruder, run = null) {
   return { ...estimate, manual: Boolean(run) };
 }
 
-// Only a known, matching transition without scrap can refine the local plan.
+// The plan knows both colours. A standalone calculator can only generalize
+// from multiple transitions. Never infer a stop point from an end measurement.
 export function journalLead(rows, lead, info, drum, next) {
-  if (lead.source === 'practical' || !next || !lead.material || !lead.rpm || !lead.speed || info.noDye) return lead;
+  if (lead.source === 'practical' || (drum && !next) || !lead.material || !lead.rpm || !lead.speed || info.noDye) return lead;
   const i = lead.extruder;
   if (i === 2 && info.mode !== 'dual') return lead;
-  const observation = rows.findLast(r => r?.optionId === info.option?.id && r.section === drum.section
+  const rpm = 'rpm' + i, metres = 'lead' + i;
+  const matches = rows.filter(r => r?.optionId === info.option?.id && r.section === (drum?.section ?? info.row?.section)
     && r.mode === info.mode && r.coreClass === info.coreClass && r.material === lead.material
-    && sameDiameter(r.sikoraOuter, lead.sikoraOuter) && r.speed === lead.speed && r['rpm' + i] === lead.rpm
-    && r.from === colorName(drum.color) && r.to === colorName(next.color)
+    && !!r.marking === !!drum?.marking && sameDiameter(r.sikoraOuter, lead.sikoraOuter)
+    && positive(r.speed) && positive(r[rpm]) && r.from && r.to && r.from !== r.to
+    && (!drum || r.from === colorName(drum.color) && r.to === colorName(next.color))
     && ['zero','switch'].includes(r['action' + i]) && ['stop','end'].includes(r.basis)
-    && r.scrap === 0 && nonnegative(r['lead' + i]));
-  return observation ? lineEstimate(i, { ...lead, practicalLead: observation['lead' + i], basis: observation.basis }) : lead;
+    && r.scrap === 0 && nonnegative(r[metres]));
+  const observation = drum && matches.findLast(r => r.speed === lead.speed && r[rpm] === lead.rpm);
+  if (observation) return lineEstimate(i, { ...lead, practicalLead: observation[metres], basis: observation.basis });
+
+  // Count each drum once. Conservative eligibility checks, not a statistical
+  // confidence interval. Keep the original estimate outside the measured range.
+  const unique = new Map();
+  for (const row of matches) if (row.drumId) unique.set(row.drumId,row);
+  const runs = [...unique.values()].filter(r => r.basis === 'stop' && r[metres] > 0
+    && positive(r.sikoraOuter) && positive(r.sikoraOuter) === positive(lead.sikoraOuter));
+  if (runs.length < 2 || !drum && new Set(runs.map(r => JSON.stringify([r.from,r.to]))).size < 2) return lead;
+  const inside = (value, values) => value >= Math.min(...values) && value <= Math.max(...values);
+  if (!inside(lead.rpm, runs.map(r => r[rpm])) || !inside(lead.speed,runs.map(r => r.speed)) ||
+      !inside(lead.speed / lead.rpm,runs.map(r => r.speed / r[rpm]))) return lead;
+  const counts = runs.map(r => r[metres] * r[rpm] / r.speed).sort((a,b) => a-b);
+  const mid = Math.floor(counts.length / 2);
+  const rawTurns = counts.length % 2 ? counts[mid] : (counts[mid-1]+counts[mid])/2;
+  const spread = (counts.at(-1) - counts[0]) / rawTurns;
+  if (spread > 0.1) return lead;
+  const turns = Math.floor(rawTurns), value = Math.floor(turns * lead.speed / lead.rpm);
+  if (!Number.isSafeInteger(value) || value <= 0) return lead;
+  return { ...lead, value, turns, rawTurns, minutes:turns / lead.rpm, method:'journal-turns', source:'forecast',
+    basis:'stop', confidence:'medium', sampleCount:runs.length, spread, weight:null };
 }
 
 export const firstColorLead = (info, run) => colorLeadFor(info, 1, run);
@@ -133,7 +157,10 @@ export const firstColorLead = (info, run) => colorLeadFor(info, 1, run);
 export function withColorLeads(info) {
   if (info.noDye || info.option?.coreKind === 'thread') return info;
   const effective = { ...info.effective }, sources = { ...info.sources };
-  const colorLeads = [1, 2].map(extruder => colorLeadFor(info, extruder));
+  const colorLeads = [1, 2].map(extruder => {
+    const lead = colorLeadFor(info, extruder);
+    return info.transitionRows ? journalLead(info.transitionRows,lead,info) : lead;
+  });
   for (const lead of colorLeads) {
     const key = 'colorLead' + lead.extruder;
     effective[key] = lead.value;
@@ -156,7 +183,7 @@ const empty = reason => ({ value: null, extruder: 2, method: null, source: null,
 export function estimateColorLead2({ optionId, sikoraOuter, conductorClass, section, mode = 'dual', coreKind = 'metal', noDye = false, practicalLead = null, speed, rpm, material, basis } = {}) {
   if (coreKind === 'thread' || noDye || mode !== 'dual') return empty('Другий екструдер не подає барвник у цьому режимі.');
   if (nonnegative(practicalLead) || positive(speed) && positive(rpm)) {
-    const lead = lineEstimate(2, { optionId, section, sikoraOuter, practicalLead, speed, rpm, material, basis });
+    const lead = lineEstimate(2, { optionId, section, conductorClass, sikoraOuter, practicalLead, speed, rpm, material, basis });
     return { ...lead, approximate: lead.source !== 'practical', anchors: [], reason: null };
   }
   const target = positive(section), grade = number(conductorClass);

@@ -171,6 +171,7 @@ async function testViewport(browser, width, height) {
   assert.equal((await read(page)).material,'Docento');
   await page.selectOption('#material','Padana');
   await page.fill('#color-length','15000');
+  assert.equal(await page.locator('.production u').count(),1);
   const speed = await page.innerText('#edit-working-speed .readout');
   await click('#toggle-extruder-2');
   assert.equal(await page.getAttribute('#toggle-extruder-2','aria-pressed'), 'false');
@@ -215,6 +216,10 @@ async function testViewport(browser, width, height) {
     await page.selectOption('#material','Docento');
     if (await page.getAttribute('#toggle-extruder-2','aria-pressed') === 'false') await click('#toggle-extruder-2');
     await page.fill('#color-length','15000');
+    assert.equal(await page.innerText('#edit-working-speed .readout'),'300');
+    await page.selectOption('#material','Padana');
+    assert.equal(await page.innerText('#edit-working-speed .readout'),'400');
+    await page.selectOption('#material','Docento');
     assert.match(await page.innerText('#color-point'), /12\s?650/);
     await click('[data-setup="first-change"]');
     await page.fill('#color-run-speed','300');

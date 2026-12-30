@@ -1,5 +1,6 @@
 export const MATERIALS = Object.freeze(['Docento', 'Padana', 'PPI']);
-export const docentoAdvice = (material, rpm) => material === 'Docento' && rpm > 60
+export const DOCENTO_TARGET = 60;
+export const docentoAdvice = (material, rpm) => material === 'Docento' && rpm > DOCENTO_TARGET
   ? 'Docento · для №1 рекомендовано до 60 об/хв.' : '';
 export const materialOf = value => MATERIALS.includes(value) ? value : null;
 export const materialOptions = value => '<option value="">Не вказано</option>' + MATERIALS.map(name =>

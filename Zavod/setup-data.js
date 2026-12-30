@@ -1,13 +1,14 @@
 import { cardWarnings } from './technology.js?v=59';
-import { CATALOG_OPTIONS, selectionFor, referenceCard, baseFor, practicalFor } from './catalog-base.js?v=67';
+import { CATALOG_OPTIONS, selectionFor, referenceCard, baseFor, practicalFor } from './catalog-base.js?v=68';
 import { RECIPES } from './data.js?v=59';
 import { SOURCE_ANNOTATIONS } from './reference-data.js?v=59';
-import { forecastFor } from './forecast.js?v=67';
-import { secondLineRun, withColorLeads } from './color-lead.js?v=67';
-import { materialOf, compatibleMaterial } from './materials.js?v=67';
+import { forecastFor } from './forecast.js?v=68';
+import { materialForecast, PVS_RUNS } from './material-forecast.js?v=68';
+import { withColorLeads } from './color-lead.js?v=68';
+import { materialOf, compatibleMaterial } from './materials.js?v=68';
 import { number, firstSpeed, secondSpeed } from './core.js?v=61';
 import { hasPv3Modes, modeFor, supportsSingleColorMode } from './pv3-modes.js?v=59';
-import { threadSetup, threadDiameters } from './thread-settings.js?v=67';
+import { threadSetup, threadDiameters } from './thread-settings.js?v=68';
 
 export const VALUE_LABELS = { entered: 'Введено вручну', practical: 'Практичні', reference: 'Довідкові', forecast: 'Прогнозовані', manual: 'Орієнтовно · за твоєю швидкістю', rule: 'За налаштуванням' };
 const metric = row => ({
@@ -55,13 +56,8 @@ export function setupFor(optionId, section, catalog, color = 'blue', options = {
     ? options.mode : modeFor(option, color, ['single', 'dual'].includes(options.mode) ? options.mode : normalMode);
   // Scope the line sample to this selection. ПВС and ШВВП share a handwritten
   // base, but only ПВС has this measured pair. Dated admin records take priority.
-  const run = secondLineRun({ optionId: option.id, section, mode: selectedMode, material });
-  if (run.optionId) {
-    const sample = { baseId: base.id, cableId: base.cableId, optionId: run.optionId, section: run.section,
-      mode: run.mode, material: run.material, origin: 'measurement', source: 'Практичний замір · ПВС 1,5 · Docento',
-      maxSpeed: run.speed, extruder1: run.rpm1, extruder2: run.rpm, sikoraOuter: run.sikoraOuter, colorLead2: run.lead, leadBasis2: run.basis };
-    catalog = { ...catalog, calibrations: [...(catalog?.calibrations ?? []), sample] };
-  }
+  const sample = PVS_RUNS.find(r => r.optionId === option.id && r.section === Number(section) && r.mode === selectedMode && r.material === material && (!number(options.coreClass) || number(options.coreClass) === r.coreClass));
+  if (sample) catalog = { ...catalog, calibrations: [...(catalog?.calibrations ?? []), sample] };
   const stored = practicalFor(option.id, section, catalog, selectedMode === 'unknown' ? undefined : selectedMode, color, { material });
   const practical = metric(stored);
   const annotations = SOURCE_ANNOTATIONS.filter(annotation => annotation[0] === card.source && annotation[2] === Number(section) && (annotation[1] === option.brand || annotation[1] === 'ПВС / ШВВП' && ['ПВС','ШВВП'].includes(option.brand)));
@@ -150,10 +146,20 @@ export function setupFor(optionId, section, catalog, color = 'blue', options = {
   }
   const rpmConflict = Object.values(rpmSpeedBasis).some(speed => !speed || speed !== selectedSpeed)
     ? 'Швидкість запису обертів відсутня або відрізняється. Перерахунок заблоковано.' : undefined;
-  const info = { material, coreClass, rpmConflict, rpmSpeedBasis, annotations, option, card, row, base, stored, practical, practicalSources: [...practicalSources].filter(Boolean), reference, forecast, effective, sources,
+  const info = { transitionRows:options.standalone ? options.observations : undefined, material, coreClass, rpmConflict, rpmSpeedBasis, annotations, option, card, row, base, stored, practical, practicalSources: [...practicalSources].filter(Boolean), reference, forecast, effective, sources,
     mode: mode === 'unknown' ? forecast.mode ?? 'unknown' : mode, normalMode, color,
     stages: speedStages(effective.workingSpeed, sources.workingSpeed) };
-  return { ...withColorLeads(info), warnings: cardWarnings(info) };
+  const projected = materialForecast(info, [...(catalog?.recipes ?? []), ...(catalog?.calibrations ?? []), ...PVS_RUNS, ...(options.observations ?? [])]);
+  const result = withColorLeads(projected);
+  if (projected.materialNote) {
+    for (const lead of result.colorLeads ?? []) {
+      const key = 'colorLead' + lead.extruder;
+      result.forecast[key] = lead.value;
+      result.forecast.fieldMethods[key] = lead.method;
+      result.forecast.fieldConfidence[key] = lead.confidence;
+    }
+  }
+  return { ...result, warnings: cardWarnings(result) };
 }
 
 export function tableSetups(catalog, selected = '') {

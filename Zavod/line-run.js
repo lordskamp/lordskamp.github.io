@@ -1,8 +1,8 @@
 import { number, positive, firstSpeed, secondSpeed } from './core.js?v=61';
-import { speedKey, retainWorkingSpeed } from './speed-override.js?v=67';
-import { withColorLeads } from './color-lead.js?v=67';
+import { speedKey, retainWorkingSpeed } from './speed-override.js?v=68';
+import { withColorLeads } from './color-lead.js?v=68';
 import { cardWarnings } from './technology.js?v=59';
-import { MARKING_MAX_SPEED } from './marking.js?v=67';
+import { MARKING_MAX_SPEED } from './marking.js?v=68';
 
 export const runKey = (info, marking) => speedKey(info) + (marking ? ':printer' : '');
 
@@ -51,7 +51,7 @@ export function applyLineReading(original, run, marking) {
   const paired = ['extruder1','extruder2'].every(k => effective[k] == null || rpmSpeedBasis[k] === run.speed);
   const complete = effective.extruder1 && (info.mode !== 'dual' || effective.extruder2);
   const result = withColorLeads({ ...info, stored, effective, sources, practical, rpmSpeedBasis, lineRun:run,
-    manualSpeed:null, rpmConflict:paired ? null : info.rpmConflict, speedWarning:complete ? null : info.speedWarning,
+    manualSpeed:null, materialNote:null, scaleFrom:null, rpmConflict:paired ? null : info.rpmConflict, speedWarning:complete ? null : info.speedWarning,
     stages:{first:firstSpeed(run.speed),second:secondSpeed(run.speed),working:run.speed,source} });
   return info.noDye ? result : { ...result, warnings:cardWarnings(result) };
 }

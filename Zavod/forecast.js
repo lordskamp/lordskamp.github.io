@@ -3,9 +3,9 @@ import { firstSpeed, secondSpeed } from './core.js?v=61';
 import { CATALOG_OPTIONS } from './catalog-options.js?v=59';
 import { ALL_CARDS, SOURCE_ANNOTATIONS } from './reference-data.js?v=59';
 import { operatingRecords } from './pv3-modes.js?v=59';
-import { estimateColorLead1, estimateColorLead2 } from './color-lead.js?v=67';
+import { estimateColorLead1, estimateColorLead2 } from './color-lead.js?v=68';
 
-import { compatibleMaterial, materialOf } from './materials.js?v=67';
+import { compatibleMaterial, materialOf } from './materials.js?v=68';
 
 const HANDWRITTEN = {
   'pvs-380': ['pvs-shvvp'], 'vvg-066': ['vvg'], 'vvg-p-066': ['vvgng-p'],

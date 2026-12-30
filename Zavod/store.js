@@ -1,7 +1,7 @@
-import { leadBasis } from './color-lead.js?v=67';
+import { leadBasis } from './color-lead.js?v=68';
 import { CABLES, RECIPES } from './data.js?v=59';
 import { ALL_CARDS, SOURCE_ANNOTATIONS } from './reference-data.js?v=59';
-import { CATALOG_OPTIONS, optionFor, baseFor } from './catalog-base.js?v=67';
+import { CATALOG_OPTIONS, optionFor, baseFor } from './catalog-base.js?v=68';
 import { colorName } from './core.js?v=61';
 import { API_URL } from './config.js?v=59';
 import { PUBLIC_CALIBRATIONS, CALIBRATION_SNAPSHOT } from './calibration-snapshot.js?v=62';

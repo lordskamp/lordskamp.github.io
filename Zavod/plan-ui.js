@@ -1,15 +1,15 @@
-import { localTransitions, openControl } from './technology-ui.js?v=67';
+import { localTransitions, openControl } from './technology-ui.js?v=68';
 import { calculateProduction, coilLength, isCoilingBrand } from './coiling.js?v=61';
-import { colorLeadFor, estimateColorLead2, journalLead } from './color-lead.js?v=67';
-import { changeButton, editColorRun } from './color-change-ui.js?v=67';
-import { docentoAdvice, materialOf, materialOptions } from './materials.js?v=67';
-import { applyMarkingSpeed } from './marking.js?v=67';
-import { VALUE_LABELS } from './setup-data.js?v=67';
-import { normalizeDyeSlots, planDyeSlots, EMPTY_DYE } from './dye-slots.js?v=67';
+import { colorLeadFor, estimateColorLead2, journalLead } from './color-lead.js?v=68';
+import { changeButton, editColorRun } from './color-change-ui.js?v=68';
+import { docentoAdvice, materialOf, materialOptions } from './materials.js?v=68';
+import { applyMarkingSpeed } from './marking.js?v=68';
+import { VALUE_LABELS } from './setup-data.js?v=68';
+import { normalizeDyeSlots, planDyeSlots, EMPTY_DYE } from './dye-slots.js?v=68';
 import { COLORS, DEFAULT_RULES, colorName, dyePlan, fmt, number, planDrum, splitterFor } from './core.js?v=61';
-import { MAX_DRUMS, parseJobLengths, scheduleJobs, recommendOrder, moveDrum, planSummary, drumStatus, setDrumStatus, productionSummary, journalNumbers, lastJournalNumber, nextDrumStatus } from './planner.js?v=67';
-import { CATALOG_CABLES, optionFor, selectionFor } from './catalog-base.js?v=67';
-import { shiftSettings, coreClass, conductorRequirements, estimateShift, requiredTools } from './plan-resources.js?v=67';
+import { MAX_DRUMS, parseJobLengths, scheduleJobs, recommendOrder, moveDrum, planSummary, drumStatus, setDrumStatus, productionSummary, journalNumbers, lastJournalNumber, nextDrumStatus } from './planner.js?v=68';
+import { CATALOG_CABLES, optionFor, selectionFor } from './catalog-base.js?v=68';
+import { shiftSettings, coreClass, conductorRequirements, estimateShift, requiredTools } from './plan-resources.js?v=68';
 
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -562,6 +562,7 @@ export function createPlannerUI({ state, getSetup, persist, toast, haptic, onCab
     const toolUnit = info.card?.profile ? 'мм · PDF' : 'мм';
     const splitter = thread || info.mode === 'unknown' ? 'Уточни' : info.mode === 'single' ? 'Будь-який' : drum.color === 'yellow-green' ? 'Смугастий' : 'Звичайний';
     const warnings = new Set([...r.errors, ...r.warnings, ...(info.warnings ?? [])]);
+    if (info.materialNote) warnings.add(info.materialNote);
     if (info.speedWarning) warnings.add(info.speedWarning);
     const advice = docentoAdvice(info.material, info.effective?.extruder1);
     if (advice) warnings.add(advice);
